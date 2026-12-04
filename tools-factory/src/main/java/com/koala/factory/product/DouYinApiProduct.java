@@ -36,6 +36,8 @@ import java.util.concurrent.ThreadLocalRandom;
 
 import static com.koala.base.enums.DouYinTypeEnums.LIVE_TYPE_1;
 import static com.koala.base.enums.DouYinTypeEnums.LIVE_TYPE_2;
+import static com.koala.base.enums.DouYinTypeEnums.NOTE_TYPE;
+import static com.koala.base.enums.DouYinTypeEnums.VIDEO_TYPE;
 import static com.koala.service.data.redis.RedisKeyPrefix.*;
 
 /**
