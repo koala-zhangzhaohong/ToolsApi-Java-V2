@@ -624,16 +624,16 @@ public class DouYinApiProduct {
         while (retryTime < 2) {
             String requestUrl = abogusDataModel.getUrl();
             Map<String, String> headers;
-            if (StringUtils.hasLength(uifid)) {
-                requestUrl = DouYinWebSignUtil.sign(requestUrl, uifid, verifyFp);
-                headers = HeaderUtil.getDouYinWorkHeader(
-                        msToken, ticket, cookieData, referer, uifid);
-            } else {
-                logger.warn("[DouYinApiProduct]({}, {}) missing UIFID/UIFID_TEMP cookie; detail request cannot pass Argus gate",
-                        id, itemId);
-                headers = HeaderUtil.getDouYinSpecialHeader(
-                        msToken, ticket, cookieData, isLive);
-            }
+            // The web endpoint requires the current x-secsdk-web-signature even
+            // when the browser Cookie does not contain UIFID yet. The bundled
+            // signer accepts an empty UIFID and still produces the signature.
+            // Sending an unsigned request with a fake x-tt-argus marker is
+            // rejected by the current gateway and returns no aweme_detail.
+            requestUrl = DouYinWebSignUtil.sign(requestUrl,
+                    StringUtils.hasLength(uifid) ? uifid : "",
+                    StringUtils.hasLength(verifyFp) ? verifyFp : "");
+            headers = HeaderUtil.getDouYinWorkHeader(
+                    msToken, ticket, cookieData, referer, uifid);
             HttpClientUtil.HttpResult result = HttpClientUtil.getResponseQuickExact(requestUrl, headers);
             response = result.body();
             logger.info("[DouYinApiProduct]({}, {}) detail response status={}, bodyLength={}",

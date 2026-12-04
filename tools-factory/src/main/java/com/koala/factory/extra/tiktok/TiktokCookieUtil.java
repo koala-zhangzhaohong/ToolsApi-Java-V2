@@ -1,17 +1,13 @@
 package com.koala.factory.extra.tiktok;
 
 import com.koala.service.data.redis.service.RedisService;
-import com.koala.service.utils.HeaderUtil;
-import com.koala.service.utils.HttpClientUtil;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Component;
-import org.springframework.util.StreamUtils;
 import org.springframework.util.StringUtils;
-import org.apache.hc.client5.http.cookie.Cookie;
+import org.springframework.context.event.EventListener;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.*;
@@ -23,15 +19,20 @@ import static com.koala.service.data.redis.RedisKeyPrefix.TIKTOK_COOKIE_LOCK;
 @Component
 public class TiktokCookieUtil {
 
-    @Resource
-    private ResourceLoader resourceLoader;
-
     @Resource(name = "RedisService")
     private RedisService redisService;
 
     private static final Long TIKTOK_COOKIE_CACHE_TIME = 14 * 24 * 60 * 60L;
 
-    private static final String BASE_URL_TIKTOK = "https://www.douyin.com";
+    private static final String DEFAULT_PREHEAT_SCRIPT = "signature_web_project/preheat.js";
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void preheatOnApplicationReady() {
+        String cookie = redisService.get(TIKTOK_COOKIE_DATA);
+        if (!hasWebIdentityCookies(cookie)) {
+            preheatTiktokCookie();
+        }
+    }
 
     public void doRefreshTiktokCookieTask() {
         String lock = redisService.get(TIKTOK_COOKIE_LOCK);
@@ -41,27 +42,27 @@ public class TiktokCookieUtil {
             return;
         }
         log.info("[tiktok] on refreshing tiktok cookie");
-        refreshTiktokCookie(cookie);
+        preheatTiktokCookie();
     }
 
     public String getTiktokCookie() {
         String lock = redisService.get(TIKTOK_COOKIE_LOCK);
         String cookie = redisService.get(TIKTOK_COOKIE_DATA);
         if (!StringUtils.hasLength(lock)) {
-            return refreshTiktokCookie(getLocalTiktokCookie());
+            return preheatTiktokCookie();
         } else {
             if (Objects.equals(lock, getCurrentDate())) {
                 if (StringUtils.hasLength(cookie)) {
                     return hasWebIdentityCookies(cookie)
                             ? cookie
-                            : refreshTiktokCookie(cookie);
+                            : preheatTiktokCookie();
                 } else {
-                    return refreshTiktokCookie(null);
+                    return preheatTiktokCookie();
                 }
             } else if (StringUtils.hasLength(cookie)) {
-                return refreshTiktokCookie(cookie);
+                return preheatTiktokCookie();
             } else {
-                return refreshTiktokCookie(null);
+                return preheatTiktokCookie();
             }
         }
     }
@@ -84,91 +85,46 @@ public class TiktokCookieUtil {
                 hasUifid(normalized), hasCookie(normalized, "s_v_web_id"));
     }
 
-    private String getLocalTiktokCookie() {
+    private String preheatTiktokCookie() {
+        String node = System.getProperty("douyin.node.command", "node");
+        String script = System.getProperty("douyin.preheat.script", DEFAULT_PREHEAT_SCRIPT);
+        String browser = System.getProperty("douyin.browser.path",
+                Optional.ofNullable(System.getenv("DOUYIN_BROWSER_PATH")).orElse(""));
+        ProcessBuilder builder = new ProcessBuilder(node, script);
+        if (StringUtils.hasText(browser)) {
+            builder.environment().put("DOUYIN_BROWSER_PATH", browser);
+        }
         try {
-            org.springframework.core.io.Resource resource = resourceLoader.getResource("classpath:cookie/custom.tiktok.cookie.txt");
-            InputStream inputStream = resource.getInputStream();
-            String custom = StreamUtils.copyToString(inputStream, StandardCharsets.UTF_8);
-            if (StringUtils.hasLength(custom)) {
-                return custom;
+            Process process = builder.start();
+            String output;
+            String error;
+            try (var stdout = process.getInputStream(); var stderr = process.getErrorStream()) {
+                output = new String(stdout.readAllBytes(), StandardCharsets.UTF_8).trim();
+                error = new String(stderr.readAllBytes(), StandardCharsets.UTF_8).trim();
             }
-        } catch (Exception ignore) {
-        }
-        return "odin_tt=324fb4ea4a89c0c05827e18a1ed9cf9bf8a17f7705fcc793fec935b637867e2a5a9b8168c885554d029919117a18ba69; passport_csrf_token=f61602fc63757ae0e4fd9d6bdcee4810;";
-    }
-
-    private String refreshTiktokCookie(String cookie) {
-        String cookieContent = Optional.ofNullable(cookie).orElse(getLocalTiktokCookie());
-        Map<String, String> cookies = new LinkedHashMap<>();
-        Arrays.stream(cookieContent.split(";")).forEach(item -> {
-            try {
-                String[] cookieItem = item.trim().split("=", 2);
-                if (cookieItem.length == 2 && StringUtils.hasText(cookieItem[0])
-                        && StringUtils.hasText(cookieItem[1])) {
-                    cookies.put(cookieItem[0].trim(), cookieItem[1].trim());
-                }
-            } catch (Exception e) {
-                log.debug("[tiktok] ignore malformed cached cookie", e);
+            if (!process.waitFor(45, java.util.concurrent.TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                throw new IllegalStateException("Douyin browser preheat timed out");
             }
-        });
-        HttpClientUtil.CookieResult responseEntity;
-        try {
-            // Use the cookie-aware client so cookies issued during redirects are retained.
-            // UIFID is commonly returned by the web page flow rather than the final response.
-            responseEntity = HttpClientUtil.getResponseWithCookies(
-                    BASE_URL_TIKTOK,
-                    HeaderUtil.getTiktokRefreshTokenHeader(getCookiesStr(cookies)),
-                    null);
-        } catch (Exception exception) {
-            log.warn("[tiktok] refresh cookie request failed", exception);
-            return cookieContent;
-        }
-        if (responseEntity.cookies().isEmpty()
-                && responseEntity.response().headerValues("Set-Cookie").isEmpty()) {
-            log.info("[tiktok] receive empty tiktok cookie, refresh failed");
-            return cookieContent;
-        }
-
-        responseEntity.cookies().forEach(item -> {
-            if (StringUtils.hasText(item.getName()) && StringUtils.hasText(item.getValue())) {
-                cookies.put(item.getName(), item.getValue());
+            if (process.exitValue() != 0 || !hasWebIdentityCookies(output)) {
+                throw new IllegalStateException("Douyin browser preheat failed: " + error);
             }
-        });
-
-        // Keep a fallback for servers/proxies that expose Set-Cookie but are not accepted
-        // by the Apache cookie parser.
-        responseEntity.response().headerValues("Set-Cookie").forEach(item -> {
-            String[] cookiePair = item.split(";", 2)[0].trim().split("=", 2);
-            if (cookiePair.length == 2 && StringUtils.hasText(cookiePair[0])
-                    && StringUtils.hasText(cookiePair[1])) {
-                cookies.putIfAbsent(cookiePair[0].trim(), cookiePair[1].trim());
-            }
-        });
-
-        String cookieString = getCookiesStr(cookies);
-        if (hasWebIdentityCookies(cookieString)) {
+            String normalized = normalizeCookie(output);
+            redisService.set(TIKTOK_COOKIE_DATA, normalized, TIKTOK_COOKIE_CACHE_TIME);
             redisService.set(TIKTOK_COOKIE_LOCK, getCurrentDate(), TIKTOK_COOKIE_CACHE_TIME);
-            redisService.set(TIKTOK_COOKIE_DATA, cookieString, TIKTOK_COOKIE_CACHE_TIME);
-        } else {
-            log.warn("[tiktok] refresh response has no browser identity cookie; "
-                    + "keep the cookie out of Redis and require browser Cookie import");
+            log.info("[tiktok] browser preheat succeeded, UIFID present: {}, s_v_web_id present: {}",
+                    hasUifid(normalized), hasCookie(normalized, "s_v_web_id"));
+            return normalized;
+        } catch (Exception exception) {
+            log.warn("[tiktok] browser preheat failed; no resource Cookie fallback will be used", exception);
+            return "";
         }
-        log.info("[tiktok] receive cookie, refresh success, UIFID present: {}, s_v_web_id present: {}",
-                cookies.containsKey("UIFID_TEMP") || cookies.containsKey("UIFID"),
-                cookies.containsKey("s_v_web_id"));
-        return cookieString;
     }
 
     private static String getCurrentDate() {
         Date currentTime = new Date();
         SimpleDateFormat formatter = new SimpleDateFormat("yyyyMMdd");
         return formatter.format(currentTime);
-    }
-
-    private String getCookiesStr(Map<String, String> cookies) {
-        StringBuilder data = new StringBuilder();
-        cookies.forEach((key, value) -> data.append(" ").append(key).append("=").append(value).append(";"));
-        return data.toString().trim();
     }
 
     private boolean hasWebIdentityCookies(String cookie) {
@@ -209,7 +165,9 @@ public class TiktokCookieUtil {
                 cookies.put(cookieItem[0].trim(), cookieItem[1].trim());
             }
         });
-        return getCookiesStr(cookies);
+        StringBuilder data = new StringBuilder();
+        cookies.forEach((key, value) -> data.append(" ").append(key).append("=").append(value).append(";"));
+        return data.toString().trim();
     }
 
 }

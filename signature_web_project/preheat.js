@@ -1,0 +1,37 @@
+const { chromium } = require("playwright-core");
+
+const url = process.env.DOUYIN_PREHEAT_URL || "https://www.douyin.com/";
+const executablePath = process.env.DOUYIN_BROWSER_PATH || undefined;
+
+(async () => {
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath,
+    args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--lang=zh-CN"]
+  });
+  try {
+    const context = await browser.newContext({
+      locale: "zh-CN",
+      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        + "(KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"
+    });
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
+    await page.waitForTimeout(5000);
+    const cookies = await context.cookies("https://www.douyin.com/");
+    const selected = cookies.filter(cookie =>
+      ["UIFID", "UIFID_TEMP", "s_v_web_id", "msToken", "ttwid", "odin_tt",
+        "passport_csrf_token"].includes(cookie.name)
+    );
+    if (!selected.some(cookie => cookie.name === "UIFID" || cookie.name === "UIFID_TEMP")
+        || !selected.some(cookie => cookie.name === "s_v_web_id")) {
+      throw new Error("Douyin preheat did not issue UIFID/UIFID_TEMP and s_v_web_id");
+    }
+    process.stdout.write(selected.map(cookie => `${cookie.name}=${cookie.value}`).join("; "));
+  } finally {
+    await browser.close();
+  }
+})().catch(error => {
+  process.stderr.write(`${error && error.stack ? error.stack : error}\n`);
+  process.exitCode = 1;
+});
