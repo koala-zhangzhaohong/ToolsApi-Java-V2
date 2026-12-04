@@ -637,27 +637,26 @@ public class DouYinApiProduct {
     }
 
     private String doGetAbogusRequest(String inputUrl, String referer) throws IOException, URISyntaxException {
-        String uifid = getCookieValue("UIFID_TEMP");
-        if (!StringUtils.hasLength(uifid)) {
-            uifid = getCookieValue("UIFID");
-        }
-        String verifyFp = getCookieValue("s_v_web_id");
-
         /*
-         * Build the complete web query before calculating a_bogus.
-         * webSign appends timestamp/x-secsdk-web-signature; calculating
-         * a_bogus first would sign a different query from the one sent.
+         * a_bogus is part of the query covered by the web signature. Generate
+         * it first, then sign the complete URL that will be sent on the wire.
          */
-        String webSignedUrl = DouYinWebSignUtil.sign(
-                inputUrl,
-                StringUtils.hasLength(uifid) ? uifid : "",
-                StringUtils.hasLength(verifyFp) ? verifyFp : "");
-        AbogusDataModel abogusDataModel = AbogusUtil.encrypt(webSignedUrl);
+        AbogusDataModel abogusDataModel = AbogusUtil.encrypt(inputUrl);
         if (Objects.isNull(abogusDataModel) || ObjectUtils.isEmpty(abogusDataModel.getUrl())) {
             logger.error("[DouYinApiProduct]({}, {}) encrypt error, encryptResult: {}", id, itemId, abogusDataModel);
             throw new NullPointerException("encrypt error");
         }
         logger.info("[DouYinApiProduct]({}, {}) encryptResult: {}", id, itemId, abogusDataModel);
+
+        String uifid = getCookieValue("UIFID_TEMP");
+        if (!StringUtils.hasLength(uifid)) {
+            uifid = getCookieValue("UIFID");
+        }
+        String verifyFp = getCookieValue("s_v_web_id");
+        String requestUrl = DouYinWebSignUtil.sign(
+                abogusDataModel.getUrl(),
+                StringUtils.hasLength(uifid) ? uifid : "",
+                StringUtils.hasLength(verifyFp) ? verifyFp : "");
         String response;
         String ticket = StringUtils.hasLength(abogusDataModel.getTtwid())
                 ? abogusDataModel.getTtwid() : getTicket();
@@ -670,7 +669,6 @@ public class DouYinApiProduct {
          * transient transport failure. Retrying the identical request only
          * wastes time and delays the browser fallback.
          */
-        String requestUrl = abogusDataModel.getUrl();
         Map<String, String> headers = HeaderUtil.getDouYinWorkHeader(
                 msToken, ticket, cookieData, referer, uifid);
         HttpClientUtil.HttpResult result = HttpClientUtil.getResponseQuickExact(requestUrl, headers);
