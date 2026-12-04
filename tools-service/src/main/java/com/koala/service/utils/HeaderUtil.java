@@ -251,6 +251,9 @@ public class HeaderUtil {
         header.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36");
         header.put("Accept-Encoding", "None");
         header.put("referer", "https://www.douyin.com/");
+        // Keep the Argus marker on the fallback path as well. Detail requests
+        // without a browser UIFID use this header builder.
+        header.put("x-tt-argus", "1");
         // header.put("Cookie", "ttwid=" + ticket + "; " + cookieData + " msToken=" + token + ";");
         if (isLive) {
             header.put("Cookie", "msToken=" + token + "; ttwid=" + ticket + "; odin_tt=324fb4ea4a89c0c05827e18a1ed9cf9bf8a17f7705fcc793fec935b637867e2a5a9b8168c885554d029919117a18ba69; passport_csrf_token=f61602fc63757ae0e4fd9d6bdcee4810;");
@@ -277,6 +280,10 @@ public class HeaderUtil {
         header.put("Accept-Encoding", "gzip, deflate");
         header.put("Accept-Language", "zh-CN,zh;q=0.9");
         header.put("Referer", StringUtils.hasLength(referer) ? referer : "https://www.douyin.com/");
+        // Current Douyin web gateway accepts this marker for requests signed by
+        // the web flow. It avoids depending on a manually imported UIFID when
+        // the upstream only checks the presence of the Argus header.
+        header.put("x-tt-argus", "1");
         if (StringUtils.hasLength(uifid)) {
             header.put("uifid", uifid);
         }

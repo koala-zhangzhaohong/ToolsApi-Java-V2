@@ -191,13 +191,14 @@ public class DouYinToolsController {
         PublicTiktokDataRespModel productData = null;
         Exception parseFailure = null;
         try {
+            String tiktokCookie = tiktokCookieUtil.getTiktokCookie();
             // 上游偶发返回空响应或不完整结构。每次使用全新的 builder，并以最终数据可生成为成功条件。
             Exception lastFailure = null;
             for (int attempt = 1; attempt <= 3 && productData == null; attempt++) {
                 try {
                     DouYinApiBuilder builder = new ConcreteDouYinApiBuilder();
                     DouYinApiManager manager = new DouYinApiManager(builder);
-                    DouYinApiProduct candidate = manager.construct(redisService, hostManager.getHost(), hostManager.getCdnHost(), url, version, isMobile, tiktokCookieUtil.getTiktokCookie());
+                    DouYinApiProduct candidate = manager.construct(redisService, hostManager.getHost(), hostManager.getCdnHost(), url, version, isMobile, tiktokCookie);
                     PublicTiktokDataRespModel candidateData = candidate.generateData();
                     if (candidateData != null) {
                         productData = candidateData;
@@ -229,6 +230,14 @@ public class DouYinToolsController {
             }
         }
         if (productData == null && parseFailure != null) {
+            if (parseFailure instanceof IllegalStateException
+                    && parseFailure.getMessage() != null
+                    && parseFailure.getMessage().contains("browser Cookie")) {
+                return RespUtil.formatRespDataWithCustomMsg(
+                        FAILURE.getCode(),
+                        "抖音浏览器 Cookie 缺少 UIFID/UIFID_TEMP，请导入真实 douyin.com 浏览器 Cookie",
+                        null);
+            }
             return formatRespData(FAILURE, null);
         }
         if (!Objects.isNull(productData)) {
@@ -785,7 +794,12 @@ public class DouYinToolsController {
 
     @HttpRequestRecorder
     @GetMapping("reset/cookie")
-    public void resetCookie(@RequestParam(required = false) String lock) {
+    public void resetCookie(@RequestParam(required = false) String lock,
+                            @RequestParam(required = false) String cookie) {
+        if (StringUtils.hasText(cookie)) {
+            tiktokCookieUtil.setTiktokCookie(cookie);
+            return;
+        }
         redisService.set(TIKTOK_COOKIE_LOCK, lock, 14 * 24 * 60 * 60L);
     }
 

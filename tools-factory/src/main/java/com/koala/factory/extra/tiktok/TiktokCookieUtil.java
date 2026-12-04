@@ -48,20 +48,40 @@ public class TiktokCookieUtil {
         String lock = redisService.get(TIKTOK_COOKIE_LOCK);
         String cookie = redisService.get(TIKTOK_COOKIE_DATA);
         if (!StringUtils.hasLength(lock)) {
-            return refreshTiktokCookie(getLocalTiktokCookie());
+            return requireUsableCookie(refreshTiktokCookie(getLocalTiktokCookie()));
         } else {
             if (Objects.equals(lock, getCurrentDate())) {
                 if (StringUtils.hasLength(cookie)) {
-                    return hasWebIdentityCookies(cookie) ? cookie : refreshTiktokCookie(cookie);
+                    return hasWebIdentityCookies(cookie)
+                            ? cookie
+                            : requireUsableCookie(refreshTiktokCookie(cookie));
                 } else {
-                    return refreshTiktokCookie(null);
+                    return requireUsableCookie(refreshTiktokCookie(null));
                 }
             } else if (StringUtils.hasLength(cookie)) {
-                return refreshTiktokCookie(cookie);
+                return requireUsableCookie(refreshTiktokCookie(cookie));
             } else {
-                return refreshTiktokCookie(null);
+                return requireUsableCookie(refreshTiktokCookie(null));
             }
         }
+    }
+
+    /**
+     * 保存从真实抖音浏览器导出的 Cookie。
+     *
+     * UIFID/UIFID_TEMP 是页面脚本生成的 Argus 身份 Cookie，普通 HTTP 请求无法凭空刷新。
+     * 因此不再把不完整 Cookie 写入 Redis，避免详情接口使用无效身份持续重试。
+     */
+    public void setTiktokCookie(String cookie) {
+        if (!hasWebIdentityCookies(cookie)) {
+            throw new IllegalArgumentException(
+                    "Douyin cookie must contain UIFID or UIFID_TEMP and s_v_web_id");
+        }
+        String normalized = normalizeCookie(cookie);
+        redisService.set(TIKTOK_COOKIE_DATA, normalized, TIKTOK_COOKIE_CACHE_TIME);
+        redisService.set(TIKTOK_COOKIE_LOCK, getCurrentDate(), TIKTOK_COOKIE_CACHE_TIME);
+        log.info("[tiktok] browser cookie imported, UIFID present: {}, s_v_web_id present: {}",
+                hasUifid(normalized), hasCookie(normalized, "s_v_web_id"));
     }
 
     private String getLocalTiktokCookie() {
@@ -106,7 +126,6 @@ public class TiktokCookieUtil {
         if (responseEntity.cookies().isEmpty()
                 && responseEntity.response().headerValues("Set-Cookie").isEmpty()) {
             log.info("[tiktok] receive empty tiktok cookie, refresh failed");
-            redisService.set(TIKTOK_COOKIE_LOCK, getCurrentDate(), TIKTOK_COOKIE_CACHE_TIME);
             return cookieContent;
         }
 
@@ -127,8 +146,13 @@ public class TiktokCookieUtil {
         });
 
         String cookieString = getCookiesStr(cookies);
-        redisService.set(TIKTOK_COOKIE_LOCK, getCurrentDate(), TIKTOK_COOKIE_CACHE_TIME);
-        redisService.set(TIKTOK_COOKIE_DATA, cookieString, TIKTOK_COOKIE_CACHE_TIME);
+        if (hasWebIdentityCookies(cookieString)) {
+            redisService.set(TIKTOK_COOKIE_LOCK, getCurrentDate(), TIKTOK_COOKIE_CACHE_TIME);
+            redisService.set(TIKTOK_COOKIE_DATA, cookieString, TIKTOK_COOKIE_CACHE_TIME);
+        } else {
+            log.warn("[tiktok] refresh response has no browser identity cookie; "
+                    + "keep the cookie out of Redis and require browser Cookie import");
+        }
         log.info("[tiktok] receive cookie, refresh success, UIFID present: {}, s_v_web_id present: {}",
                 cookies.containsKey("UIFID_TEMP") || cookies.containsKey("UIFID"),
                 cookies.containsKey("s_v_web_id"));
@@ -151,21 +175,49 @@ public class TiktokCookieUtil {
         if (!StringUtils.hasText(cookie)) {
             return false;
         }
-        boolean hasUifid = false;
-        boolean hasVerifyFp = false;
+        return hasUifid(cookie) && hasCookie(cookie, "s_v_web_id");
+    }
+
+    private boolean hasUifid(String cookie) {
+        return hasCookie(cookie, "UIFID_TEMP") || hasCookie(cookie, "UIFID");
+    }
+
+    private boolean hasCookie(String cookie, String expectedName) {
+        if (!StringUtils.hasText(cookie) || !StringUtils.hasText(expectedName)) {
+            return false;
+        }
         for (String token : cookie.split(";")) {
             int equals = token.indexOf('=');
             if (equals <= 0) {
                 continue;
             }
             String name = token.substring(0, equals).trim();
-            if ("UIFID_TEMP".equals(name) || "UIFID".equals(name)) {
-                hasUifid = hasUifid || StringUtils.hasText(token.substring(equals + 1));
-            } else if ("s_v_web_id".equals(name)) {
-                hasVerifyFp = hasVerifyFp || StringUtils.hasText(token.substring(equals + 1));
+            if (expectedName.equals(name) && StringUtils.hasText(token.substring(equals + 1))) {
+                return true;
             }
         }
-        return hasUifid && hasVerifyFp;
+        return false;
+    }
+
+    private String requireUsableCookie(String cookie) {
+        if (!hasWebIdentityCookies(cookie)) {
+            throw new IllegalStateException(
+                    "Douyin browser Cookie is missing UIFID/UIFID_TEMP; import a real douyin.com browser Cookie");
+        }
+        return cookie;
+    }
+
+    private String normalizeCookie(String cookie) {
+        Map<String, String> cookies = new LinkedHashMap<>();
+        Arrays.stream(cookie.split(";")).forEach(item -> {
+            String[] cookieItem = item.trim().split("=", 2);
+            if (cookieItem.length == 2
+                    && StringUtils.hasText(cookieItem[0])
+                    && StringUtils.hasText(cookieItem[1])) {
+                cookies.put(cookieItem[0].trim(), cookieItem[1].trim());
+            }
+        });
+        return getCookiesStr(cookies);
     }
 
 }
