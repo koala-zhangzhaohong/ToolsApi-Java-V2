@@ -1,7 +1,17 @@
 const { chromium } = require("playwright-core");
+const fs = require("fs");
 
 const url = process.env.DOUYIN_PREHEAT_URL || "https://www.douyin.com/";
-const executablePath = process.env.DOUYIN_BROWSER_PATH || undefined;
+const browserCandidates = [
+  process.env.DOUYIN_BROWSER_PATH,
+  "/opt/homebrew/bin/chromium",
+  "/opt/homebrew/bin/chromium-browser",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser"
+].filter(Boolean);
+const executablePath = browserCandidates.find(path => fs.existsSync(path));
 
 (async () => {
   const browser = await chromium.launch({
