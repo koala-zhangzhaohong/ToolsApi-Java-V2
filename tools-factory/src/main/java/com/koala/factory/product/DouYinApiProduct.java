@@ -652,14 +652,22 @@ public class DouYinApiProduct {
         if (!StringUtils.hasLength(uifid)) {
             uifid = getCookieValue("UIFID");
         }
-        String verifyFp = getCookieValue("s_v_web_id");
         String requestUrl = DouYinWebSignUtil.sign(
                 abogusDataModel.getUrl(),
                 StringUtils.hasLength(uifid) ? uifid : "",
-                StringUtils.hasLength(verifyFp) ? verifyFp : "");
+                "");
         String response;
-        String ticket = StringUtils.hasLength(abogusDataModel.getTtwid())
-                ? abogusDataModel.getTtwid() : getTicket();
+        // buildDetailPath() already includes the persisted msToken in the
+        // signed query. Keep the same value in Cookie; the bundled signer also
+        // returns a random helper token, but that token is not present in the
+        // signed URL and must not be mixed into this request.
+        String ticket = getCookieValue("ttwid");
+        if (!StringUtils.hasLength(ticket)) {
+            ticket = abogusDataModel.getTtwid();
+        }
+        if (!StringUtils.hasLength(ticket)) {
+            ticket = getTicket();
+        }
         String msToken = getCookieValue("msToken");
         if (!StringUtils.hasLength(msToken)) {
             msToken = abogusDataModel.getMstoken();

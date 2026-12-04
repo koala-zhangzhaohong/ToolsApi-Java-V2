@@ -280,17 +280,25 @@ public class HeaderUtil {
         if (StringUtils.hasLength(uifid)) {
             header.put("uifid", uifid);
         }
+        /*
+         * The signer may generate a new msToken/ttwid for this request. Do not
+         * leave older values from the imported cookie in the header, because
+         * Douyin can silently reject a mismatched identity with HTTP 200 and
+         * an empty body.
+         */
+        String normalizedCookie = withoutCookie(cookieData, "msToken");
+        normalizedCookie = withoutCookie(normalizedCookie, "ttwid");
         StringBuilder cookie = new StringBuilder();
-        if (StringUtils.hasLength(cookieData)) {
-            cookie.append(cookieData.trim());
+        if (StringUtils.hasLength(normalizedCookie)) {
+            cookie.append(normalizedCookie.trim());
             if (!cookie.toString().endsWith(";")) {
                 cookie.append(';');
             }
         }
-        if (StringUtils.hasLength(token) && !containsCookie(cookieData, "msToken")) {
+        if (StringUtils.hasLength(token)) {
             cookie.append(" msToken=").append(token).append(';');
         }
-        if (StringUtils.hasLength(ticket) && !containsCookie(cookieData, "ttwid")) {
+        if (StringUtils.hasLength(ticket)) {
             cookie.append(" ttwid=").append(ticket).append(';');
         }
         if (cookie.length() > 0) {
@@ -299,18 +307,23 @@ public class HeaderUtil {
         return header;
     }
 
-    private static boolean containsCookie(String cookieData, String name) {
+    private static String withoutCookie(String cookieData, String name) {
         if (!StringUtils.hasLength(cookieData) || !StringUtils.hasLength(name)) {
-            return false;
+            return cookieData;
         }
+        StringBuilder result = new StringBuilder();
         for (String token : cookieData.split(";")) {
-            int separator = token.indexOf('=');
-            if (separator > 0 && name.equals(token.substring(0, separator).trim())
-                    && StringUtils.hasLength(token.substring(separator + 1).trim())) {
-                return true;
+            String item = token.trim();
+            int separator = item.indexOf('=');
+            if (separator <= 0 || name.equals(item.substring(0, separator).trim())) {
+                continue;
             }
+            if (result.length() > 0) {
+                result.append("; ");
+            }
+            result.append(item);
         }
-        return false;
+        return result.toString();
     }
 
     public static Map<String, String> getDouYinFeedSpecialHeader() {
