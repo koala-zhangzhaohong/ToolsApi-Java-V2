@@ -12,9 +12,9 @@ public final class DouYinWebSignUtil {
     private DouYinWebSignUtil() {
     }
 
-    public static String sign(String url, String uifid) {
+    public static String sign(String url, String uifid, String verifyFp) {
         try {
-            return NodeDouYinSigner.signWeb(url, uifid);
+            return NodeDouYinSigner.signWeb(url, uifid, verifyFp);
         } catch (IOException exception) {
             throw new IllegalStateException("Douyin web signature failed", exception);
         }

@@ -168,51 +168,17 @@ public class DouYinApiProduct {
                     }
                 }
                 case VIDEO_TYPE, NOTE_TYPE -> {
-                    String workUrl = "https://www.douyin.com/" + (Objects.equals(this.itemTypeId, NOTE_TYPE.getCode()) ? "note/" : "video/") + this.itemId;
-                    String uifid = getCookieValue("UIFID");
-                    String fingerprint = getCookieValue("s_v_web_id");
-                    String webId = getCookieValue("webid");
-                    if (!StringUtils.hasLength(webId)) {
-                        webId = String.valueOf(ThreadLocalRandom.current().nextLong(100000000000000000L, 999999999999999999L));
-                    }
+                    String workUrl = "https://www.douyin.com/"
+                            + (Objects.equals(this.itemTypeId, NOTE_TYPE.getCode()) ? "note/" : "video/")
+                            + this.itemId;
                     String itemInfoPath = "https://www.douyin.com/aweme/v1/web/aweme/detail/"
-                            + "?device_platform=webapp"
-                            + "&aid=6383"
-                            + "&channel=channel_pc_web"
-                            + "&aweme_id=" + this.itemId
-                            + "&request_source=600"
-                            + "&origin_type=video_page"
-                            + "&update_version_code=170400"
-                            + "&pc_client_type=1"
-                            + "&pc_libra_divert=Windows"
-                            + "&support_h265=1"
-                            + "&support_dash=1"
-                            + "&version_code=190500"
-                            + "&version_name=19.5.0"
-                            + "&cookie_enabled=true"
-                            + "&browser_language=zh-CN"
-                            + "&browser_platform=Win32"
-                            + "&browser_name=Chrome"
-                            + "&browser_online=true"
-                            + "&engine_name=Blink"
-                            + "&os_name=Windows"
-                            + "&os_version=10"
-                            + "&device_memory=8"
-                            + "&platform=PC"
-                            + "&downlink=10"
-                            + "&effective_type=4g"
-                            + "&round_trip_time=50"
-                            + "&webid=" + webId;
-                    if (StringUtils.hasLength(uifid)) {
-                        itemInfoPath += "&uifid=" + uifid;
-                    }
-                    if (StringUtils.hasLength(fingerprint)) {
-                        itemInfoPath += "&verifyFp=" + fingerprint + "&fp=" + fingerprint;
-                    }
+                            + "?aweme_id=" + this.itemId
+                            + "&device_platform=webapp"
+                            + "&aid=6383";
                     logger.info("[DouYinApiProduct]({}, {}) itemInfoPath: {}", id, itemId, itemInfoPath);
                     String itemInfoResponse = doGetAbogusRequest(itemInfoPath, workUrl);
                     logger.info("[DouYinApiProduct]({}, {}) itemInfoResponse: {}", id, itemId, itemInfoResponse);
-                    this.itemInfo = parseItemInfoResponse(itemInfoResponse);
+                    this.itemInfo = parseItemInfoIfPresent(itemInfoResponse);
 
                     // 新版详情接口偶尔返回 status_code=0 但不带 aweme_detail。
                     // 参考项目仍使用旧版参数，这里保留旧版请求作为兼容回退。
@@ -469,6 +435,19 @@ public class DouYinApiProduct {
         }
     }
 
+    private ItemInfoRespModel parseItemInfoIfPresent(String response) {
+        if (!StringUtils.hasText(response)) {
+            return null;
+        }
+        try {
+            return GsonUtil.toBean(response, ItemInfoRespModel.class);
+        } catch (Exception exception) {
+            logger.warn("[DouYinApiProduct]({}, {}) unable to parse detail response, fallback will be attempted: {}",
+                    id, itemId, exception.getMessage());
+            return null;
+        }
+    }
+
     private boolean hasAwemeDetail(ItemInfoRespModel response) {
         return response != null && response.getAwemeDetailModel() != null;
     }
@@ -545,8 +524,11 @@ public class DouYinApiProduct {
         int retryTime = 0;
         String response;
         boolean isLive = Objects.equals(this.itemTypeId, LIVE_TYPE_1.getCode()) || Objects.equals(this.itemTypeId, LIVE_TYPE_2.getCode());
+        String ticket = StringUtils.hasLength(xbogusDataModel.getTtwid())
+                ? xbogusDataModel.getTtwid() : getTicket();
         while (retryTime < MAX_RETRY_TIMES) {
-            response = HttpClientUtil.doGet(xbogusDataModel.getUrl(), HeaderUtil.getDouYinSpecialHeader(xbogusDataModel.getMstoken(), xbogusDataModel.getTtwid(), cookieData, isLive), null);
+            response = HttpClientUtil.doGet(xbogusDataModel.getUrl(), HeaderUtil.getDouYinSpecialHeader(
+                    xbogusDataModel.getMstoken(), ticket, cookieData, isLive), null);
             if (StringUtils.hasLength(response)) {
                 return response;
             }
@@ -570,10 +552,29 @@ public class DouYinApiProduct {
         int retryTime = 0;
         String response;
         boolean isLive = Objects.equals(this.itemTypeId, LIVE_TYPE_1.getCode()) || Objects.equals(this.itemTypeId, LIVE_TYPE_2.getCode());
-        while (retryTime < MAX_RETRY_TIMES) {
-            String signedUrl = DouYinWebSignUtil.sign(abogusDataModel.getUrl(), getCookieValue("UIFID"));
-            response = HttpClientUtil.doGet(signedUrl, HeaderUtil.getDouYinWorkHeader(
-                    abogusDataModel.getMstoken(), abogusDataModel.getTtwid(), cookieData, referer));
+        String ticket = StringUtils.hasLength(abogusDataModel.getTtwid())
+                ? abogusDataModel.getTtwid() : getTicket();
+        String uifid = getCookieValue("UIFID_TEMP");
+        if (!StringUtils.hasLength(uifid)) {
+            uifid = getCookieValue("UIFID");
+        }
+        String verifyFp = getCookieValue("s_v_web_id");
+        // Detail parsing must fail fast. The controller already owns the outer retry,
+        // so retrying ten times here can keep the browser request pending for minutes.
+        while (retryTime < 2) {
+            String requestUrl = abogusDataModel.getUrl();
+            Map<String, String> headers;
+            if (StringUtils.hasLength(uifid)) {
+                requestUrl = DouYinWebSignUtil.sign(requestUrl, uifid, verifyFp);
+                headers = HeaderUtil.getDouYinWorkHeader(
+                        abogusDataModel.getMstoken(), ticket, cookieData, referer, uifid);
+            } else {
+                logger.warn("[DouYinApiProduct]({}, {}) missing UIFID/UIFID_TEMP cookie; detail request cannot pass Argus gate",
+                        id, itemId);
+                headers = HeaderUtil.getDouYinSpecialHeader(
+                        abogusDataModel.getMstoken(), ticket, cookieData, isLive);
+            }
+            response = HttpClientUtil.getResponseQuick(requestUrl, headers, null).body();
             if (StringUtils.hasLength(response)) {
                 String normalized = response.trim();
                 if (normalized.startsWith("{") || normalized.startsWith("[")) {

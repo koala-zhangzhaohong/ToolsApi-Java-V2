@@ -9,6 +9,7 @@ import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StreamUtils;
 import org.springframework.util.StringUtils;
+import org.apache.hc.client5.http.cookie.Cookie;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -34,11 +35,13 @@ public class TiktokCookieUtil {
 
     public void doRefreshTiktokCookieTask() {
         String lock = redisService.get(TIKTOK_COOKIE_LOCK);
-        if (StringUtils.hasLength(lock) && Objects.equals(lock, getCurrentDate())) {
+        String cookie = redisService.get(TIKTOK_COOKIE_DATA);
+        if (StringUtils.hasLength(lock) && Objects.equals(lock, getCurrentDate())
+                && hasWebIdentityCookies(cookie)) {
             return;
         }
         log.info("[tiktok] on refreshing tiktok cookie");
-        refreshTiktokCookie(redisService.get(TIKTOK_COOKIE_DATA));
+        refreshTiktokCookie(cookie);
     }
 
     public String getTiktokCookie() {
@@ -49,7 +52,7 @@ public class TiktokCookieUtil {
         } else {
             if (Objects.equals(lock, getCurrentDate())) {
                 if (StringUtils.hasLength(cookie)) {
-                    return cookie;
+                    return hasWebIdentityCookies(cookie) ? cookie : refreshTiktokCookie(cookie);
                 } else {
                     return refreshTiktokCookie(null);
                 }
@@ -76,47 +79,60 @@ public class TiktokCookieUtil {
 
     private String refreshTiktokCookie(String cookie) {
         String cookieContent = Optional.ofNullable(cookie).orElse(getLocalTiktokCookie());
-        Map<String, String> cookies = new HashMap<>();
+        Map<String, String> cookies = new LinkedHashMap<>();
         Arrays.stream(cookieContent.split(";")).forEach(item -> {
             try {
-                String[] cookieItem = item.split("=");
-                if (cookieItem.length == 2) {
-                    cookies.put(cookieItem[0], cookieItem[1]);
+                String[] cookieItem = item.trim().split("=", 2);
+                if (cookieItem.length == 2 && StringUtils.hasText(cookieItem[0])
+                        && StringUtils.hasText(cookieItem[1])) {
+                    cookies.put(cookieItem[0].trim(), cookieItem[1].trim());
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                log.debug("[tiktok] ignore malformed cached cookie", e);
             }
         });
-        HttpClientUtil.HttpResult responseEntity;
+        HttpClientUtil.CookieResult responseEntity;
         try {
-            responseEntity = HttpClientUtil.postFormResponse(
+            // Use the cookie-aware client so cookies issued during redirects are retained.
+            // UIFID is commonly returned by the web page flow rather than the final response.
+            responseEntity = HttpClientUtil.getResponseWithCookies(
                     BASE_URL_TIKTOK,
                     HeaderUtil.getTiktokRefreshTokenHeader(getCookiesStr(cookies)),
-                    Map.of());
+                    null);
         } catch (Exception exception) {
             log.warn("[tiktok] refresh cookie request failed", exception);
             return cookieContent;
         }
-        List<String> cookieData = responseEntity.headerValues("Set-Cookie");
-        StringBuilder cookieString = new StringBuilder(cookieContent);
-        if (Objects.isNull(cookieData)) {
+        if (responseEntity.cookies().isEmpty()
+                && responseEntity.response().headerValues("Set-Cookie").isEmpty()) {
             log.info("[tiktok] receive empty tiktok cookie, refresh failed");
             redisService.set(TIKTOK_COOKIE_LOCK, getCurrentDate(), TIKTOK_COOKIE_CACHE_TIME);
             return cookieContent;
         }
-        Objects.requireNonNull(cookieData).forEach(item -> {
-            if (item.startsWith("ttwid")) {
-                if (!(item.contains(";") && cookieContent.contains(item.split(";")[0])) && !cookieContent.contains(item)) {
-                    cookieString.append(" ").append(item).append(";");
-                }
-            } else {
-                cookieString.append(" ").append(item).append(";");
+
+        responseEntity.cookies().forEach(item -> {
+            if (StringUtils.hasText(item.getName()) && StringUtils.hasText(item.getValue())) {
+                cookies.put(item.getName(), item.getValue());
             }
         });
+
+        // Keep a fallback for servers/proxies that expose Set-Cookie but are not accepted
+        // by the Apache cookie parser.
+        responseEntity.response().headerValues("Set-Cookie").forEach(item -> {
+            String[] cookiePair = item.split(";", 2)[0].trim().split("=", 2);
+            if (cookiePair.length == 2 && StringUtils.hasText(cookiePair[0])
+                    && StringUtils.hasText(cookiePair[1])) {
+                cookies.putIfAbsent(cookiePair[0].trim(), cookiePair[1].trim());
+            }
+        });
+
+        String cookieString = getCookiesStr(cookies);
         redisService.set(TIKTOK_COOKIE_LOCK, getCurrentDate(), TIKTOK_COOKIE_CACHE_TIME);
-        redisService.set(TIKTOK_COOKIE_DATA, cookieString.toString().trim(), TIKTOK_COOKIE_CACHE_TIME);
-        log.info("[tiktok] receive cookie, refresh success");
-        return cookieString.toString().trim();
+        redisService.set(TIKTOK_COOKIE_DATA, cookieString, TIKTOK_COOKIE_CACHE_TIME);
+        log.info("[tiktok] receive cookie, refresh success, UIFID present: {}, s_v_web_id present: {}",
+                cookies.containsKey("UIFID_TEMP") || cookies.containsKey("UIFID"),
+                cookies.containsKey("s_v_web_id"));
+        return cookieString;
     }
 
     private static String getCurrentDate() {
@@ -129,6 +145,27 @@ public class TiktokCookieUtil {
         StringBuilder data = new StringBuilder();
         cookies.forEach((key, value) -> data.append(" ").append(key).append("=").append(value).append(";"));
         return data.toString().trim();
+    }
+
+    private boolean hasWebIdentityCookies(String cookie) {
+        if (!StringUtils.hasText(cookie)) {
+            return false;
+        }
+        boolean hasUifid = false;
+        boolean hasVerifyFp = false;
+        for (String token : cookie.split(";")) {
+            int equals = token.indexOf('=');
+            if (equals <= 0) {
+                continue;
+            }
+            String name = token.substring(0, equals).trim();
+            if ("UIFID_TEMP".equals(name) || "UIFID".equals(name)) {
+                hasUifid = hasUifid || StringUtils.hasText(token.substring(equals + 1));
+            } else if ("s_v_web_id".equals(name)) {
+                hasVerifyFp = hasVerifyFp || StringUtils.hasText(token.substring(equals + 1));
+            }
+        }
+        return hasUifid && hasVerifyFp;
     }
 
 }

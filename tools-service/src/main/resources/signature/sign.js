@@ -17,7 +17,7 @@ function encodeComponent(value) {
     return encodeURIComponent(value).replace(/[!'()*]/g, ch => "%" + ch.charCodeAt(0).toString(16).toUpperCase());
 }
 
-function webSign(url, uifid) {
+function webSign(url, uifid, verifyFp) {
     const questionMark = url.indexOf("?");
     if (questionMark < 0) return url;
     const base = url.substring(0, questionMark);
@@ -34,6 +34,11 @@ function webSign(url, uifid) {
     }
     if (uifid && !pairs.some(pair => pair.startsWith("uifid="))) {
         pairs.push("uifid=" + encodeComponent(uifid));
+    }
+    if (verifyFp) {
+        const encodedVerifyFp = encodeComponent(verifyFp);
+        pairs.push("verifyFp=" + encodedVerifyFp);
+        pairs.push("fp=" + encodedVerifyFp);
     }
     const timestamp = Math.floor(Date.now() / 1000);
     const signedQuery = (pairs.length ? pairs.join("&") + "&" : "") + "timestamp=" + timestamp;
@@ -53,7 +58,9 @@ process.stdin.on("end", () => {
             throw new Error("url and type are required");
         }
         if (request.type === "web") {
-            process.stdout.write(JSON.stringify({url: webSign(request.url, request.uifid || "")}));
+            process.stdout.write(JSON.stringify({
+                url: webSign(request.url, request.uifid || "", request.verifyFp || "")
+            }));
             return;
         }
         if (!request.userAgent) {

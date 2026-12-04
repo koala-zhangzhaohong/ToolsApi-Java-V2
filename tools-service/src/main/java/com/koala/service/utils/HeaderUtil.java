@@ -263,12 +263,20 @@ public class HeaderUtil {
     }
 
     public static Map<String, String> getDouYinWorkHeader(String token, String ticket, String cookieData, String referer) {
+        return getDouYinWorkHeader(token, ticket, cookieData, referer, null);
+    }
+
+    public static Map<String, String> getDouYinWorkHeader(String token, String ticket, String cookieData,
+                                                          String referer, String uifid) {
         HashMap<String, String> header = new HashMap<>(0);
         header.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
         header.put("Accept", "application/json, text/plain, */*");
         header.put("Accept-Encoding", "gzip, deflate, br");
         header.put("Accept-Language", "zh-CN,zh;q=0.9");
         header.put("Referer", StringUtils.hasLength(referer) ? referer : "https://www.douyin.com/");
+        if (StringUtils.hasLength(uifid)) {
+            header.put("uifid", uifid);
+        }
         StringBuilder cookie = new StringBuilder();
         if (StringUtils.hasLength(cookieData)) {
             cookie.append(cookieData.trim());
