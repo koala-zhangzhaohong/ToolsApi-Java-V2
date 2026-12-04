@@ -262,6 +262,32 @@ public class HeaderUtil {
         return header;
     }
 
+    public static Map<String, String> getDouYinWorkHeader(String token, String ticket, String cookieData, String referer) {
+        HashMap<String, String> header = new HashMap<>(0);
+        header.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+        header.put("Accept", "application/json, text/plain, */*");
+        header.put("Accept-Encoding", "gzip, deflate, br");
+        header.put("Accept-Language", "zh-CN,zh;q=0.9");
+        header.put("Referer", StringUtils.hasLength(referer) ? referer : "https://www.douyin.com/");
+        StringBuilder cookie = new StringBuilder();
+        if (StringUtils.hasLength(cookieData)) {
+            cookie.append(cookieData.trim());
+            if (!cookie.toString().endsWith(";")) {
+                cookie.append(';');
+            }
+        }
+        if (StringUtils.hasLength(token)) {
+            cookie.append(" msToken=").append(token).append(';');
+        }
+        if (StringUtils.hasLength(ticket)) {
+            cookie.append(" ttwid=").append(ticket).append(';');
+        }
+        if (cookie.length() > 0) {
+            header.put("Cookie", cookie.toString().trim());
+        }
+        return header;
+    }
+
     public static Map<String, String> getDouYinFeedSpecialHeader() {
         HashMap<String, String> header = new HashMap<>(0);
         header.put("User-Agent", "com.ss.android.ugc.aweme.lite/220 (Linux; U; Android 5.1.1; zh_CN; MT2-L05; Build/LMY47V; Cronet/58.0.2991.0)");

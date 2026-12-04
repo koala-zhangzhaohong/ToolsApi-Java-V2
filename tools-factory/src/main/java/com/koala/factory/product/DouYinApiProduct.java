@@ -32,6 +32,7 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.ThreadLocalRandom;
 
 import static com.koala.base.enums.DouYinTypeEnums.LIVE_TYPE_1;
 import static com.koala.base.enums.DouYinTypeEnums.LIVE_TYPE_2;
@@ -165,9 +166,49 @@ public class DouYinApiProduct {
                     }
                 }
                 case VIDEO_TYPE, NOTE_TYPE -> {
-                    String itemInfoPath = "https://www.douyin.com/aweme/v1/web/aweme/detail/?aweme_id=" + this.itemId + "&device_platform=webapp&aid=6383";
+                    String workUrl = "https://www.douyin.com/" + (Objects.equals(this.itemTypeId, NOTE_TYPE.getCode()) ? "note/" : "video/") + this.itemId;
+                    String uifid = getCookieValue("UIFID");
+                    String fingerprint = getCookieValue("s_v_web_id");
+                    String webId = getCookieValue("webid");
+                    if (!StringUtils.hasLength(webId)) {
+                        webId = String.valueOf(ThreadLocalRandom.current().nextLong(100000000000000000L, 999999999999999999L));
+                    }
+                    String itemInfoPath = "https://www.douyin.com/aweme/v1/web/aweme/detail/"
+                            + "?device_platform=webapp"
+                            + "&aid=6383"
+                            + "&channel=channel_pc_web"
+                            + "&aweme_id=" + this.itemId
+                            + "&request_source=600"
+                            + "&origin_type=video_page"
+                            + "&update_version_code=170400"
+                            + "&pc_client_type=1"
+                            + "&pc_libra_divert=Windows"
+                            + "&support_h265=1"
+                            + "&support_dash=1"
+                            + "&version_code=190500"
+                            + "&version_name=19.5.0"
+                            + "&cookie_enabled=true"
+                            + "&browser_language=zh-CN"
+                            + "&browser_platform=Win32"
+                            + "&browser_name=Chrome"
+                            + "&browser_online=true"
+                            + "&engine_name=Blink"
+                            + "&os_name=Windows"
+                            + "&os_version=10"
+                            + "&device_memory=8"
+                            + "&platform=PC"
+                            + "&downlink=10"
+                            + "&effective_type=4g"
+                            + "&round_trip_time=50"
+                            + "&webid=" + webId;
+                    if (StringUtils.hasLength(uifid)) {
+                        itemInfoPath += "&uifid=" + uifid;
+                    }
+                    if (StringUtils.hasLength(fingerprint)) {
+                        itemInfoPath += "&verifyFp=" + fingerprint + "&fp=" + fingerprint;
+                    }
                     logger.info("[DouYinApiProduct]({}, {}) itemInfoPath: {}", id, itemId, itemInfoPath);
-                    String itemInfoResponse = doGetAbogusRequest(itemInfoPath);
+                    String itemInfoResponse = doGetAbogusRequest(itemInfoPath, workUrl);
                     logger.info("[DouYinApiProduct]({}, {}) itemInfoResponse: {}", id, itemId, itemInfoResponse);
                     try {
                         this.itemInfo = GsonUtil.toBean(itemInfoResponse, ItemInfoRespModel.class);
@@ -471,6 +512,10 @@ public class DouYinApiProduct {
     }
 
     private String doGetAbogusRequest(String inputUrl) throws IOException, URISyntaxException {
+        return doGetAbogusRequest(inputUrl, "https://www.douyin.com/");
+    }
+
+    private String doGetAbogusRequest(String inputUrl, String referer) throws IOException, URISyntaxException {
         AbogusDataModel abogusDataModel = AbogusUtil.encrypt(inputUrl);
         if (Objects.isNull(abogusDataModel) || ObjectUtils.isEmpty(abogusDataModel.getUrl())) {
             logger.error("[DouYinApiProduct]({}, {}) encrypt error, encryptResult: {}", id, itemId, abogusDataModel);
@@ -481,12 +526,33 @@ public class DouYinApiProduct {
         String response;
         boolean isLive = Objects.equals(this.itemTypeId, LIVE_TYPE_1.getCode()) || Objects.equals(this.itemTypeId, LIVE_TYPE_2.getCode());
         while (retryTime < MAX_RETRY_TIMES) {
-            response = HttpClientUtil.doGet(abogusDataModel.getUrl(), HeaderUtil.getDouYinSpecialHeader(abogusDataModel.getMstoken(), abogusDataModel.getTtwid(), cookieData, isLive), null);
+            String signedUrl = DouYinWebSignUtil.sign(abogusDataModel.getUrl(), getCookieValue("UIFID"));
+            response = HttpClientUtil.doGet(signedUrl, HeaderUtil.getDouYinWorkHeader(
+                    abogusDataModel.getMstoken(), abogusDataModel.getTtwid(), cookieData, referer));
             if (StringUtils.hasLength(response)) {
-                return response;
+                String normalized = response.trim();
+                if (normalized.startsWith("{") || normalized.startsWith("[")) {
+                    return response;
+                }
+                logger.warn("[DouYinApiProduct]({}, {}) non-json response: {}", id, itemId,
+                        normalized.substring(0, Math.min(normalized.length(), 160)));
             }
             retryTime++;
             logger.info("[DouYinApiProduct]({}, {}) Get data error, retry time: {}", id, itemId, retryTime);
+        }
+        return null;
+    }
+
+    private String getCookieValue(String name) {
+        if (!StringUtils.hasLength(cookieData)) {
+            return null;
+        }
+        for (String token : cookieData.split(";")) {
+            String item = token.trim();
+            int equals = item.indexOf('=');
+            if (equals > 0 && name.equals(item.substring(0, equals).trim())) {
+                return item.substring(equals + 1).trim();
+            }
         }
         return null;
     }
