@@ -45,26 +45,14 @@ public class TiktokCookieUtil {
         preheatTiktokCookie();
     }
 
-    public String getTiktokCookie() {
-        String lock = redisService.get(TIKTOK_COOKIE_LOCK);
+    public synchronized String getTiktokCookie() {
         String cookie = redisService.get(TIKTOK_COOKIE_DATA);
-        if (!StringUtils.hasLength(lock)) {
-            return preheatTiktokCookie();
-        } else {
-            if (Objects.equals(lock, getCurrentDate())) {
-                if (StringUtils.hasLength(cookie)) {
-                    return hasWebIdentityCookies(cookie)
-                            ? cookie
-                            : preheatTiktokCookie();
-                } else {
-                    return preheatTiktokCookie();
-                }
-            } else if (StringUtils.hasLength(cookie)) {
-                return preheatTiktokCookie();
-            } else {
-                return preheatTiktokCookie();
-            }
+        // The lock is only a refresh marker. It must not make every API request
+        // launch a browser when the cached web identity Cookie is still usable.
+        if (hasWebIdentityCookies(cookie)) {
+            return cookie;
         }
+        return preheatTiktokCookie();
     }
 
     /**
