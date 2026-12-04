@@ -172,16 +172,16 @@ public class DouYinApiProduct {
                     String workUrl = "https://www.douyin.com/"
                             + (Objects.equals(this.itemTypeId, NOTE_TYPE.getCode()) ? "note/" : "video/")
                             + this.itemId;
-                    String browserResponse = fetchDetailFromBrowser();
-                    this.itemInfo = parseItemInfoIfPresent(browserResponse);
-
-                    if (!hasAwemeDetail(this.itemInfo)) {
-                        String itemInfoPath = buildDetailPath("6383");
-                        logger.info("[DouYinApiProduct]({}, {}) itemInfoPath: {}", id, itemId, itemInfoPath);
-                        String itemInfoResponse = doGetAbogusRequest(itemInfoPath, workUrl);
-                        logger.info("[DouYinApiProduct]({}, {}) itemInfoResponse: {}", id, itemId, itemInfoResponse);
-                        this.itemInfo = parseItemInfoIfPresent(itemInfoResponse);
-                    }
+                    // The bundled JVM/JS signer is much faster than starting a
+                    // Chromium process for every request. Use the signed HTTP
+                    // path first and keep the browser as a compatibility
+                    // fallback for responses rejected by Douyin.
+                    this.itemInfo = null;
+                    String itemInfoPath = buildDetailPath("6383");
+                    logger.info("[DouYinApiProduct]({}, {}) itemInfoPath: {}", id, itemId, itemInfoPath);
+                    String itemInfoResponse = doGetAbogusRequest(itemInfoPath, workUrl);
+                    logger.info("[DouYinApiProduct]({}, {}) itemInfoResponse: {}", id, itemId, itemInfoResponse);
+                    this.itemInfo = parseItemInfoIfPresent(itemInfoResponse);
                     if (!hasAwemeDetail(this.itemInfo)) {
                         String appDetailPath = buildDetailPath("1128");
                         logger.warn("[DouYinApiProduct]({}, {}) detail response has no aweme_detail, retry with aid=1128",
@@ -190,6 +190,12 @@ public class DouYinApiProduct {
                         logger.info("[DouYinApiProduct]({}, {}) aid=1128 itemInfoResponse: {}",
                                 id, itemId, appDetailResponse);
                         this.itemInfo = parseItemInfoIfPresent(appDetailResponse);
+                    }
+                    if (!hasAwemeDetail(this.itemInfo)) {
+                        logger.warn("[DouYinApiProduct]({}, {}) signed detail unavailable, fallback to browser",
+                                id, itemId);
+                        String browserResponse = fetchDetailFromBrowser();
+                        this.itemInfo = parseItemInfoIfPresent(browserResponse);
                     }
                     if (!hasAwemeDetail(this.itemInfo)) {
                         throw new IOException("Douyin detail response has no aweme_detail, status_code="
