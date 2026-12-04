@@ -70,6 +70,12 @@ public class DouYinApiProduct {
     private RoomInfoDataRespModel roomInfoData = null;
     private RedisService redisService;
     private String cookieData;
+    /**
+     * Keep the browser identity stable for all detail attempts in one parse.
+     * Generating a different webid for aid=6383 and aid=1128 makes the two
+     * signed requests look like unrelated browser sessions.
+     */
+    private String detailWebId;
     @Setter
     private String cdnHost;
 
@@ -448,8 +454,14 @@ public class DouYinApiProduct {
         String verifyFp = getCookieValue("s_v_web_id");
         String webId = getCookieValue("webid");
         if (!StringUtils.hasLength(webId)) {
-            webId = String.valueOf(ThreadLocalRandom.current()
-                    .nextLong(100000000000000000L, 999999999999999999L));
+            webId = getCookieValue("tt_webid");
+        }
+        if (!StringUtils.hasLength(webId)) {
+            if (!StringUtils.hasLength(detailWebId)) {
+                detailWebId = String.valueOf(ThreadLocalRandom.current()
+                        .nextLong(100000000000000000L, 999999999999999999L));
+            }
+            webId = detailWebId;
         }
 
         StringBuilder path = new StringBuilder("https://www.douyin.com/aweme/v1/web/aweme/detail/?")
@@ -603,11 +615,11 @@ public class DouYinApiProduct {
             throw new NullPointerException("encrypt error");
         }
         logger.info("[DouYinApiProduct]({}, {}) encryptResult: {}", id, itemId, xbogusDataModel);
-        int retryTime = 0;
         String response;
         boolean isLive = Objects.equals(this.itemTypeId, LIVE_TYPE_1.getCode()) || Objects.equals(this.itemTypeId, LIVE_TYPE_2.getCode());
         String ticket = StringUtils.hasLength(xbogusDataModel.getTtwid())
                 ? xbogusDataModel.getTtwid() : getTicket();
+        int retryTime = 0;
         while (retryTime < MAX_RETRY_TIMES) {
             response = HttpClientUtil.doGet(xbogusDataModel.getUrl(), HeaderUtil.getDouYinSpecialHeader(
                     xbogusDataModel.getMstoken(), ticket, cookieData, isLive), null);
@@ -625,56 +637,56 @@ public class DouYinApiProduct {
     }
 
     private String doGetAbogusRequest(String inputUrl, String referer) throws IOException, URISyntaxException {
-        AbogusDataModel abogusDataModel = AbogusUtil.encrypt(inputUrl);
+        String uifid = getCookieValue("UIFID_TEMP");
+        if (!StringUtils.hasLength(uifid)) {
+            uifid = getCookieValue("UIFID");
+        }
+        String verifyFp = getCookieValue("s_v_web_id");
+
+        /*
+         * Build the complete web query before calculating a_bogus.
+         * webSign appends timestamp/x-secsdk-web-signature; calculating
+         * a_bogus first would sign a different query from the one sent.
+         */
+        String webSignedUrl = DouYinWebSignUtil.sign(
+                inputUrl,
+                StringUtils.hasLength(uifid) ? uifid : "",
+                StringUtils.hasLength(verifyFp) ? verifyFp : "");
+        AbogusDataModel abogusDataModel = AbogusUtil.encrypt(webSignedUrl);
         if (Objects.isNull(abogusDataModel) || ObjectUtils.isEmpty(abogusDataModel.getUrl())) {
             logger.error("[DouYinApiProduct]({}, {}) encrypt error, encryptResult: {}", id, itemId, abogusDataModel);
             throw new NullPointerException("encrypt error");
         }
         logger.info("[DouYinApiProduct]({}, {}) encryptResult: {}", id, itemId, abogusDataModel);
-        int retryTime = 0;
         String response;
-        boolean isLive = Objects.equals(this.itemTypeId, LIVE_TYPE_1.getCode()) || Objects.equals(this.itemTypeId, LIVE_TYPE_2.getCode());
         String ticket = StringUtils.hasLength(abogusDataModel.getTtwid())
                 ? abogusDataModel.getTtwid() : getTicket();
         String msToken = getCookieValue("msToken");
         if (!StringUtils.hasLength(msToken)) {
             msToken = abogusDataModel.getMstoken();
         }
-        String uifid = getCookieValue("UIFID_TEMP");
-        if (!StringUtils.hasLength(uifid)) {
-            uifid = getCookieValue("UIFID");
-        }
-        String verifyFp = getCookieValue("s_v_web_id");
-        // Detail parsing must fail fast. The controller already owns the outer retry,
-        // so retrying ten times here can keep the browser request pending for minutes.
-        while (retryTime < 2) {
-            String requestUrl = abogusDataModel.getUrl();
-            Map<String, String> headers;
-            // The web endpoint requires the current x-secsdk-web-signature even
-            // when the browser Cookie does not contain UIFID yet. The bundled
-            // signer accepts an empty UIFID and still produces the signature.
-            // Sending an unsigned request with a fake x-tt-argus marker is
-            // rejected by the current gateway and returns no aweme_detail.
-            requestUrl = DouYinWebSignUtil.sign(requestUrl,
-                    StringUtils.hasLength(uifid) ? uifid : "",
-                    StringUtils.hasLength(verifyFp) ? verifyFp : "");
-            headers = HeaderUtil.getDouYinWorkHeader(
-                    msToken, ticket, cookieData, referer, uifid);
-            HttpClientUtil.HttpResult result = HttpClientUtil.getResponseQuickExact(requestUrl, headers);
-            response = result.body();
-            logger.info("[DouYinApiProduct]({}, {}) detail response status={}, bodyLength={}",
-                    id, itemId, result.statusCode(), response == null ? 0 : response.length());
-            if (StringUtils.hasLength(response)) {
-                String normalized = response.trim();
-                if (normalized.startsWith("{") || normalized.startsWith("[")) {
-                    return response;
-                }
-                logger.warn("[DouYinApiProduct]({}, {}) non-json response: {}", id, itemId,
-                        normalized.substring(0, Math.min(normalized.length(), 160)));
+        /*
+         * A 200 with an empty body is Douyin's silent rejection, not a
+         * transient transport failure. Retrying the identical request only
+         * wastes time and delays the browser fallback.
+         */
+        String requestUrl = abogusDataModel.getUrl();
+        Map<String, String> headers = HeaderUtil.getDouYinWorkHeader(
+                msToken, ticket, cookieData, referer, uifid);
+        HttpClientUtil.HttpResult result = HttpClientUtil.getResponseQuickExact(requestUrl, headers);
+        response = result.body();
+        logger.info("[DouYinApiProduct]({}, {}) detail response status={}, bodyLength={}",
+                id, itemId, result.statusCode(), response == null ? 0 : response.length());
+        if (StringUtils.hasLength(response)) {
+            String normalized = response.trim();
+            if (normalized.startsWith("{") || normalized.startsWith("[")) {
+                return response;
             }
-            retryTime++;
-            logger.info("[DouYinApiProduct]({}, {}) Get data error, retry time: {}", id, itemId, retryTime);
+            logger.warn("[DouYinApiProduct]({}, {}) non-json response: {}", id, itemId,
+                    normalized.substring(0, Math.min(normalized.length(), 160)));
         }
+        logger.info("[DouYinApiProduct]({}, {}) signed detail rejected, skipping duplicate retry",
+                id, itemId);
         return null;
     }
 
