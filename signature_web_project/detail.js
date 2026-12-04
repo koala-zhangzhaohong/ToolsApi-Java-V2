@@ -38,31 +38,50 @@ function detailResponse(response) {
 }
 
 async function readDetail(page, workUrl) {
-  let captured = null;
-  const responsePromise = page.waitForResponse(async response => {
-    if (!detailResponse(response)) return false;
-    try {
-      const body = await response.text();
-      if (body && body.trim().startsWith("{")) {
-        captured = body;
-        return true;
-      }
-    } catch (ignored) {
-      return false;
-    }
-    return false;
-  }, { timeout: 30000 });
+  let lastError = null;
+  const workUrls = [workUrl];
+  if (workUrl.includes("/note/")) {
+    workUrls.push(workUrl.replace("/note/", "/video/"));
+  }
 
-  await page.goto(workUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
-  try {
-    await responsePromise;
-  } catch (error) {
-    if (!captured) throw error;
+  for (const currentUrl of workUrls) {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      let captured = null;
+      const responsePromise = page.waitForResponse(async response => {
+        if (!detailResponse(response)) return false;
+        try {
+          const body = await response.text();
+          if (body && body.trim().startsWith("{")) {
+            captured = body;
+            return true;
+          }
+        } catch (error) {
+          lastError = error;
+        }
+        return false;
+      }, { timeout: 15000 });
+
+      try {
+        if (attempt === 1 || currentUrl !== workUrl) {
+          await page.goto(currentUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
+        } else {
+          await page.reload({ waitUntil: "domcontentloaded", timeout: 30000 });
+        }
+        await responsePromise;
+      } catch (error) {
+        lastError = error;
+      }
+      if (captured) return captured;
+
+      // Douyin occasionally answers the first detail request with HTTP 200 and an
+      // empty body while the browser is still establishing its web identity.
+      // Reloading the same page lets its generated cookies/signatures settle.
+      if (attempt < 3) {
+        await new Promise(resolve => setTimeout(resolve, 500 * attempt));
+      }
+    }
   }
-  if (!captured) {
-    throw new Error("Douyin detail response was not captured");
-  }
-  return captured;
+  throw new Error(`Douyin detail response was not captured after retries${lastError ? `: ${lastError.message}` : ""}`);
 }
 
 (async () => {
