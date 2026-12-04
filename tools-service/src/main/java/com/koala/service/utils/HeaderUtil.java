@@ -248,7 +248,7 @@ public class HeaderUtil {
 
     public static Map<String, String> getDouYinSpecialHeader(String token, String ticket, String cookieData, boolean isLive) {
         HashMap<String, String> header = new HashMap<>(0);
-        header.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36");
+        header.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36");
         header.put("Accept-Encoding", "None");
         header.put("referer", "https://www.douyin.com/");
         // header.put("Cookie", "ttwid=" + ticket + "; " + cookieData + " msToken=" + token + ";");
@@ -270,13 +270,20 @@ public class HeaderUtil {
                                                           String referer, String uifid) {
         HashMap<String, String> header = new HashMap<>(0);
         // Keep the request UA identical to the UA used by the bundled JS signer.
-        header.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36");
+        header.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36");
         header.put("Accept", "application/json, text/plain, */*");
         // HttpClient supports gzip/deflate here; advertising br without a Brotli
         // decoder can turn a valid response into an unreadable/empty body.
         header.put("Accept-Encoding", "gzip, deflate");
         header.put("Accept-Language", "zh-CN,zh;q=0.9");
         header.put("Referer", StringUtils.hasLength(referer) ? referer : "https://www.douyin.com/");
+        header.put("Origin", "https://www.douyin.com");
+        header.put("Sec-Fetch-Site", "same-origin");
+        header.put("Sec-Fetch-Mode", "cors");
+        header.put("Sec-Fetch-Dest", "empty");
+        header.put("sec-ch-ua", "\"Google Chrome\";v=\"139\", \"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"139\"");
+        header.put("sec-ch-ua-mobile", "?0");
+        header.put("sec-ch-ua-platform", "\"Windows\"");
         if (StringUtils.hasLength(uifid)) {
             header.put("uifid", uifid);
         }

@@ -14,6 +14,8 @@ const browserCandidates = [
 ].filter(Boolean);
 
 const executablePath = browserCandidates.find(path => fs.existsSync(path));
+const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+  + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
 
 function parseCookieHeader(cookieHeader) {
   if (!cookieHeader) return [];
@@ -94,6 +96,7 @@ async function ensureBrowser() {
     });
     context = await browser.newContext({
       locale: "zh-CN",
+      userAgent: USER_AGENT,
       viewport: { width: 1280, height: 720 },
       colorScheme: "light",
       extraHTTPHeaders: { "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8" }

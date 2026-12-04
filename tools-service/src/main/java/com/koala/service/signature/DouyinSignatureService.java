@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
  */
 public final class DouyinSignatureService {
     public static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36";
+            + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(DouyinSignatureService.class);
     private static final String X_BOGUS_SCRIPT = "signature/xbogus.js";
