@@ -230,14 +230,6 @@ public class DouYinToolsController {
             }
         }
         if (productData == null && parseFailure != null) {
-            if (parseFailure instanceof IllegalStateException
-                    && parseFailure.getMessage() != null
-                    && parseFailure.getMessage().contains("browser Cookie")) {
-                return RespUtil.formatRespDataWithCustomMsg(
-                        FAILURE.getCode(),
-                        "抖音浏览器 Cookie 缺少 UIFID/UIFID_TEMP，请导入真实 douyin.com 浏览器 Cookie",
-                        null);
-            }
             return formatRespData(FAILURE, null);
         }
         if (!Objects.isNull(productData)) {

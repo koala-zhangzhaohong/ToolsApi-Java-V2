@@ -48,20 +48,20 @@ public class TiktokCookieUtil {
         String lock = redisService.get(TIKTOK_COOKIE_LOCK);
         String cookie = redisService.get(TIKTOK_COOKIE_DATA);
         if (!StringUtils.hasLength(lock)) {
-            return requireUsableCookie(refreshTiktokCookie(getLocalTiktokCookie()));
+            return refreshTiktokCookie(getLocalTiktokCookie());
         } else {
             if (Objects.equals(lock, getCurrentDate())) {
                 if (StringUtils.hasLength(cookie)) {
                     return hasWebIdentityCookies(cookie)
                             ? cookie
-                            : requireUsableCookie(refreshTiktokCookie(cookie));
+                            : refreshTiktokCookie(cookie);
                 } else {
-                    return requireUsableCookie(refreshTiktokCookie(null));
+                    return refreshTiktokCookie(null);
                 }
             } else if (StringUtils.hasLength(cookie)) {
-                return requireUsableCookie(refreshTiktokCookie(cookie));
+                return refreshTiktokCookie(cookie);
             } else {
-                return requireUsableCookie(refreshTiktokCookie(null));
+                return refreshTiktokCookie(null);
             }
         }
     }
@@ -197,14 +197,6 @@ public class TiktokCookieUtil {
             }
         }
         return false;
-    }
-
-    private String requireUsableCookie(String cookie) {
-        if (!hasWebIdentityCookies(cookie)) {
-            throw new IllegalStateException(
-                    "Douyin browser Cookie is missing UIFID/UIFID_TEMP; import a real douyin.com browser Cookie");
-        }
-        return cookie;
     }
 
     private String normalizeCookie(String cookie) {
