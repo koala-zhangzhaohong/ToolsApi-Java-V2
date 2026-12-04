@@ -159,6 +159,17 @@ public final class HttpClientUtil {
         return execute("GET", url, headers, params, null, null, TimeoutMode.QUICK, true);
     }
 
+    /**
+     * Sends an already signed URL without rebuilding its query string.
+     * Re-encoding a signed Douyin query can change the bytes covered by the
+     * signature and cause an otherwise valid request to be rejected.
+     */
+    public static HttpResult getResponseQuickExact(String url, Map<String, String> headers)
+            throws IOException, URISyntaxException {
+        HttpUriRequestBase request = request("GET", new URI(url), headers, TimeoutMode.QUICK, false);
+        return execute(request);
+    }
+
     public static HttpResult postFormResponse(String url, Map<String, String> headers, Map<String, ?> params)
             throws IOException {
         return postFormResponse(url, headers, params, TimeoutMode.DEFAULT);

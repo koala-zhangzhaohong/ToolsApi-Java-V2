@@ -269,9 +269,12 @@ public class HeaderUtil {
     public static Map<String, String> getDouYinWorkHeader(String token, String ticket, String cookieData,
                                                           String referer, String uifid) {
         HashMap<String, String> header = new HashMap<>(0);
-        header.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+        // Keep the request UA identical to the UA used by the bundled JS signer.
+        header.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36");
         header.put("Accept", "application/json, text/plain, */*");
-        header.put("Accept-Encoding", "gzip, deflate, br");
+        // HttpClient supports gzip/deflate here; advertising br without a Brotli
+        // decoder can turn a valid response into an unreadable/empty body.
+        header.put("Accept-Encoding", "gzip, deflate");
         header.put("Accept-Language", "zh-CN,zh;q=0.9");
         header.put("Referer", StringUtils.hasLength(referer) ? referer : "https://www.douyin.com/");
         if (StringUtils.hasLength(uifid)) {
@@ -284,16 +287,30 @@ public class HeaderUtil {
                 cookie.append(';');
             }
         }
-        if (StringUtils.hasLength(token)) {
+        if (StringUtils.hasLength(token) && !containsCookie(cookieData, "msToken")) {
             cookie.append(" msToken=").append(token).append(';');
         }
-        if (StringUtils.hasLength(ticket)) {
+        if (StringUtils.hasLength(ticket) && !containsCookie(cookieData, "ttwid")) {
             cookie.append(" ttwid=").append(ticket).append(';');
         }
         if (cookie.length() > 0) {
             header.put("Cookie", cookie.toString().trim());
         }
         return header;
+    }
+
+    private static boolean containsCookie(String cookieData, String name) {
+        if (!StringUtils.hasLength(cookieData) || !StringUtils.hasLength(name)) {
+            return false;
+        }
+        for (String token : cookieData.split(";")) {
+            int separator = token.indexOf('=');
+            if (separator > 0 && name.equals(token.substring(0, separator).trim())
+                    && StringUtils.hasLength(token.substring(separator + 1).trim())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static Map<String, String> getDouYinFeedSpecialHeader() {

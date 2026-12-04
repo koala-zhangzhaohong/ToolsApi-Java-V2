@@ -28,6 +28,7 @@ import org.springframework.util.ObjectUtils;
 import org.springframework.util.StringUtils;
 
 import java.io.IOException;
+import java.net.URLEncoder;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -171,27 +172,20 @@ public class DouYinApiProduct {
                     String workUrl = "https://www.douyin.com/"
                             + (Objects.equals(this.itemTypeId, NOTE_TYPE.getCode()) ? "note/" : "video/")
                             + this.itemId;
-                    String itemInfoPath = "https://www.douyin.com/aweme/v1/web/aweme/detail/"
-                            + "?aweme_id=" + this.itemId
-                            + "&device_platform=webapp"
-                            + "&aid=6383";
+                    String itemInfoPath = buildDetailPath("6383");
                     logger.info("[DouYinApiProduct]({}, {}) itemInfoPath: {}", id, itemId, itemInfoPath);
                     String itemInfoResponse = doGetAbogusRequest(itemInfoPath, workUrl);
                     logger.info("[DouYinApiProduct]({}, {}) itemInfoResponse: {}", id, itemId, itemInfoResponse);
                     this.itemInfo = parseItemInfoIfPresent(itemInfoResponse);
 
-                    // 新版详情接口偶尔返回 status_code=0 但不带 aweme_detail。
-                    // 参考项目仍使用旧版参数，这里保留旧版请求作为兼容回退。
                     if (!hasAwemeDetail(this.itemInfo)) {
-                        String legacyItemInfoPath = "https://www.douyin.com/aweme/v1/web/aweme/detail/"
-                                + "?aweme_id=" + this.itemId
-                                + "&device_platform=webapp"
-                                + "&aid=6383";
-                        logger.warn("[DouYinApiProduct]({}, {}) detail response has no aweme_detail, fallback itemInfoPath: {}",
-                                id, itemId, legacyItemInfoPath);
-                        String legacyResponse = doGetAbogusRequest(legacyItemInfoPath, workUrl);
-                        logger.info("[DouYinApiProduct]({}, {}) legacy itemInfoResponse: {}", id, itemId, legacyResponse);
-                        this.itemInfo = parseItemInfoResponse(legacyResponse);
+                        String appDetailPath = buildDetailPath("1128");
+                        logger.warn("[DouYinApiProduct]({}, {}) detail response has no aweme_detail, retry with aid=1128",
+                                id, itemId);
+                        String appDetailResponse = doGetAbogusRequest(appDetailPath, workUrl);
+                        logger.info("[DouYinApiProduct]({}, {}) aid=1128 itemInfoResponse: {}",
+                                id, itemId, appDetailResponse);
+                        this.itemInfo = parseItemInfoIfPresent(appDetailResponse);
                     }
                     if (!hasAwemeDetail(this.itemInfo)) {
                         throw new IOException("Douyin detail response has no aweme_detail, status_code="
@@ -435,6 +429,68 @@ public class DouYinApiProduct {
         }
     }
 
+    private String buildDetailPath(String aid) {
+        String uifid = getCookieValue("UIFID_TEMP");
+        if (!StringUtils.hasLength(uifid)) {
+            uifid = getCookieValue("UIFID");
+        }
+        String msToken = getCookieValue("msToken");
+        String verifyFp = getCookieValue("s_v_web_id");
+        String webId = getCookieValue("webid");
+        if (!StringUtils.hasLength(webId)) {
+            webId = String.valueOf(ThreadLocalRandom.current()
+                    .nextLong(100000000000000000L, 999999999999999999L));
+        }
+
+        StringBuilder path = new StringBuilder("https://www.douyin.com/aweme/v1/web/aweme/detail/?")
+                .append("device_platform=webapp")
+                .append("&aid=").append(aid)
+                .append("&channel=channel_pc_web")
+                .append("&aweme_id=").append(encodeQueryValue(itemId))
+                .append("&request_source=600")
+                .append("&origin_type=video_page")
+                .append("&update_version_code=170400")
+                .append("&pc_client_type=1")
+                .append("&pc_libra_divert=Windows")
+                .append("&support_h265=1")
+                .append("&support_dash=1")
+                .append("&version_code=290100")
+                .append("&version_name=29.1.0")
+                .append("&cookie_enabled=true")
+                .append("&screen_width=1536")
+                .append("&screen_height=864")
+                .append("&browser_language=zh-CN")
+                .append("&browser_platform=Win32")
+                .append("&browser_name=Chrome")
+                .append("&browser_version=139.0.0.0")
+                .append("&browser_online=true")
+                .append("&engine_name=Blink")
+                .append("&engine_version=139.0.0.0")
+                .append("&os_name=Windows")
+                .append("&os_version=10")
+                .append("&cpu_core_num=16")
+                .append("&device_memory=8")
+                .append("&platform=PC")
+                .append("&downlink=10")
+                .append("&effective_type=4g")
+                .append("&round_trip_time=200")
+                .append("&webid=").append(encodeQueryValue(webId));
+        if (StringUtils.hasLength(msToken)) {
+            path.append("&msToken=").append(encodeQueryValue(msToken));
+        }
+        if (StringUtils.hasLength(uifid)) {
+            path.append("&uifid=").append(encodeQueryValue(uifid));
+        }
+        return path.toString();
+    }
+
+    private String encodeQueryValue(String value) {
+        if (!StringUtils.hasLength(value)) {
+            return "";
+        }
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
     private ItemInfoRespModel parseItemInfoIfPresent(String response) {
         if (!StringUtils.hasText(response)) {
             return null;
@@ -554,6 +610,10 @@ public class DouYinApiProduct {
         boolean isLive = Objects.equals(this.itemTypeId, LIVE_TYPE_1.getCode()) || Objects.equals(this.itemTypeId, LIVE_TYPE_2.getCode());
         String ticket = StringUtils.hasLength(abogusDataModel.getTtwid())
                 ? abogusDataModel.getTtwid() : getTicket();
+        String msToken = getCookieValue("msToken");
+        if (!StringUtils.hasLength(msToken)) {
+            msToken = abogusDataModel.getMstoken();
+        }
         String uifid = getCookieValue("UIFID_TEMP");
         if (!StringUtils.hasLength(uifid)) {
             uifid = getCookieValue("UIFID");
@@ -567,14 +627,17 @@ public class DouYinApiProduct {
             if (StringUtils.hasLength(uifid)) {
                 requestUrl = DouYinWebSignUtil.sign(requestUrl, uifid, verifyFp);
                 headers = HeaderUtil.getDouYinWorkHeader(
-                        abogusDataModel.getMstoken(), ticket, cookieData, referer, uifid);
+                        msToken, ticket, cookieData, referer, uifid);
             } else {
                 logger.warn("[DouYinApiProduct]({}, {}) missing UIFID/UIFID_TEMP cookie; detail request cannot pass Argus gate",
                         id, itemId);
                 headers = HeaderUtil.getDouYinSpecialHeader(
-                        abogusDataModel.getMstoken(), ticket, cookieData, isLive);
+                        msToken, ticket, cookieData, isLive);
             }
-            response = HttpClientUtil.getResponseQuick(requestUrl, headers, null).body();
+            HttpClientUtil.HttpResult result = HttpClientUtil.getResponseQuickExact(requestUrl, headers);
+            response = result.body();
+            logger.info("[DouYinApiProduct]({}, {}) detail response status={}, bodyLength={}",
+                    id, itemId, result.statusCode(), response == null ? 0 : response.length());
             if (StringUtils.hasLength(response)) {
                 String normalized = response.trim();
                 if (normalized.startsWith("{") || normalized.startsWith("[")) {
