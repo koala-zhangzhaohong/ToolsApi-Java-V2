@@ -172,12 +172,16 @@ public class DouYinApiProduct {
                     String workUrl = "https://www.douyin.com/"
                             + (Objects.equals(this.itemTypeId, NOTE_TYPE.getCode()) ? "note/" : "video/")
                             + this.itemId;
-                    String itemInfoPath = buildDetailPath("6383");
-                    logger.info("[DouYinApiProduct]({}, {}) itemInfoPath: {}", id, itemId, itemInfoPath);
-                    String itemInfoResponse = doGetAbogusRequest(itemInfoPath, workUrl);
-                    logger.info("[DouYinApiProduct]({}, {}) itemInfoResponse: {}", id, itemId, itemInfoResponse);
-                    this.itemInfo = parseItemInfoIfPresent(itemInfoResponse);
+                    String browserResponse = fetchDetailFromBrowser();
+                    this.itemInfo = parseItemInfoIfPresent(browserResponse);
 
+                    if (!hasAwemeDetail(this.itemInfo)) {
+                        String itemInfoPath = buildDetailPath("6383");
+                        logger.info("[DouYinApiProduct]({}, {}) itemInfoPath: {}", id, itemId, itemInfoPath);
+                        String itemInfoResponse = doGetAbogusRequest(itemInfoPath, workUrl);
+                        logger.info("[DouYinApiProduct]({}, {}) itemInfoResponse: {}", id, itemId, itemInfoResponse);
+                        this.itemInfo = parseItemInfoIfPresent(itemInfoResponse);
+                    }
                     if (!hasAwemeDetail(this.itemInfo)) {
                         String appDetailPath = buildDetailPath("1128");
                         logger.warn("[DouYinApiProduct]({}, {}) detail response has no aweme_detail, retry with aid=1128",
@@ -499,6 +503,22 @@ public class DouYinApiProduct {
             return GsonUtil.toBean(response, ItemInfoRespModel.class);
         } catch (Exception exception) {
             logger.warn("[DouYinApiProduct]({}, {}) unable to parse detail response, fallback will be attempted: {}",
+                    id, itemId, exception.getMessage());
+            return null;
+        }
+    }
+
+    private String fetchDetailFromBrowser() {
+        try {
+            String response = NodeDouYinBrowserClient.fetchDetail(
+                    this.itemId,
+                    Objects.equals(this.itemTypeId, NOTE_TYPE.getCode()),
+                    this.cookieData);
+            logger.info("[DouYinApiProduct]({}, {}) browser detail response bodyLength={}",
+                    id, itemId, response == null ? 0 : response.length());
+            return response;
+        } catch (Exception exception) {
+            logger.warn("[DouYinApiProduct]({}, {}) browser detail request failed, fallback to signed HTTP: {}",
                     id, itemId, exception.getMessage());
             return null;
         }
