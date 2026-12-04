@@ -21,21 +21,35 @@ function webSign(url, uifid, verifyFp) {
     const questionMark = url.indexOf("?");
     if (questionMark < 0) return url;
     const base = url.substring(0, questionMark);
-    const pairs = url.substring(questionMark + 1).split("&").filter(Boolean).filter(pair => {
-        const key = decodeURIComponent(pair.split("=", 1)[0]);
-        return key !== "timestamp" && key !== "x-secsdk-web-signature";
-    });
-    if (uifid && !pairs.some(pair => decodeURIComponent(pair.split("=", 1)[0]) === "uifid")) {
+    // Douyin signs the browser-normalized query, not the raw Java URL text.
+    // Decode each component first, then encode it exactly as encodeURIComponent
+    // does in the web page. This also makes the bytes used for MD5 identical to
+    // the bytes sent on the wire.
+    const pairs = [];
+    for (const pair of url.substring(questionMark + 1).split("&")) {
+        if (!pair) continue;
+
+        const equals = pair.indexOf("=");
+        const rawKey = equals >= 0 ? pair.substring(0, equals) : pair;
+        const rawValue = equals >= 0 ? pair.substring(equals + 1) : "";
+        const key = decodeURIComponent(rawKey);
+        if (key !== "timestamp" && key !== "x-secsdk-web-signature") {
+            pairs.push(key + "=" + encodeComponent(decodeURIComponent(rawValue)));
+        }
+    }
+    if (uifid && !pairs.some(pair => pair.startsWith("uifid="))) {
         pairs.push("uifid=" + encodeComponent(uifid));
     }
-    if (verifyFp && !pairs.some(pair => decodeURIComponent(pair.split("=", 1)[0]) === "verifyFp")) {
+    if (verifyFp && !pairs.some(pair => pair.startsWith("verifyFp="))) {
         const encodedVerifyFp = encodeComponent(verifyFp);
         pairs.push("verifyFp=" + encodedVerifyFp);
         pairs.push("fp=" + encodedVerifyFp);
     }
     const timestamp = Math.floor(Date.now() / 1000);
     const signedQuery = (pairs.length ? pairs.join("&") + "&" : "") + "timestamp=" + timestamp;
-    const plainText = (uifid || "") + "_" + timestamp + "_A96D855A08C0A9707F8BEF0D9A527E4E_" + signedQuery;
+    const signedUifid =
+        (signedQuery.split("&").find(pair => pair.startsWith("uifid=")) || "").substring(6);
+    const plainText = signedUifid + "_" + timestamp + "_A96D855A08C0A9707F8BEF0D9A527E4E_" + signedQuery;
     return base + "?" + signedQuery + "&x-secsdk-web-signature=" +
         crypto.createHash("md5").update(plainText).digest("hex");
 }
