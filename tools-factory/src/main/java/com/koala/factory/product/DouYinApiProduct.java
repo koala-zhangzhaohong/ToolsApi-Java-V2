@@ -212,10 +212,24 @@ public class DouYinApiProduct {
                     logger.info("[DouYinApiProduct]({}, {}) itemInfoPath: {}", id, itemId, itemInfoPath);
                     String itemInfoResponse = doGetAbogusRequest(itemInfoPath, workUrl);
                     logger.info("[DouYinApiProduct]({}, {}) itemInfoResponse: {}", id, itemId, itemInfoResponse);
-                    try {
-                        this.itemInfo = GsonUtil.toBean(itemInfoResponse, ItemInfoRespModel.class);
-                    } catch (Exception e) {
-                        e.printStackTrace();
+                    this.itemInfo = parseItemInfoResponse(itemInfoResponse);
+
+                    // 新版详情接口偶尔返回 status_code=0 但不带 aweme_detail。
+                    // 参考项目仍使用旧版参数，这里保留旧版请求作为兼容回退。
+                    if (!hasAwemeDetail(this.itemInfo)) {
+                        String legacyItemInfoPath = "https://www.douyin.com/aweme/v1/web/aweme/detail/"
+                                + "?aweme_id=" + this.itemId
+                                + "&device_platform=webapp"
+                                + "&aid=6383";
+                        logger.warn("[DouYinApiProduct]({}, {}) detail response has no aweme_detail, fallback itemInfoPath: {}",
+                                id, itemId, legacyItemInfoPath);
+                        String legacyResponse = doGetAbogusRequest(legacyItemInfoPath, workUrl);
+                        logger.info("[DouYinApiProduct]({}, {}) legacy itemInfoResponse: {}", id, itemId, legacyResponse);
+                        this.itemInfo = parseItemInfoResponse(legacyResponse);
+                    }
+                    if (!hasAwemeDetail(this.itemInfo)) {
+                        throw new IOException("Douyin detail response has no aweme_detail, status_code="
+                                + (this.itemInfo == null ? null : this.itemInfo.getStatusCode()));
                     }
                 }
                 case LIVE_TYPE_1, LIVE_TYPE_2 -> {
@@ -270,6 +284,7 @@ public class DouYinApiProduct {
                     }
                 }
                 case NOTE_TYPE -> {
+                    requireAwemeDetail();
                     if (!Objects.isNull(this.itemInfo.getAwemeDetailModel().getImages())) {
                         if (this.version.equals(4)) {
                             String key = ShortKeyGenerator.getKey(null);
@@ -340,6 +355,12 @@ public class DouYinApiProduct {
                     }
                 }
                 case VIDEO_TYPE -> {
+                    requireAwemeDetail();
+                    if (this.itemInfo.getAwemeDetailModel().getVideo() == null
+                            || this.itemInfo.getAwemeDetailModel().getVideo().getPlayAddr() == null
+                            || ObjectUtils.isEmpty(this.itemInfo.getAwemeDetailModel().getVideo().getPlayAddr().getUrlList())) {
+                        throw new IllegalStateException("Douyin video detail has no playable play_addr");
+                    }
                     String vid = this.itemInfo.getAwemeDetailModel().getVideo().getPlayAddr().getUri();
                     String ratio = this.itemInfo.getAwemeDetailModel().getVideo().getRatio();
                     if (ObjectUtils.isEmpty(ratio) || Objects.equals(ratio, "default")) {
@@ -429,11 +450,33 @@ public class DouYinApiProduct {
                         logger.info("[DouYinApiProduct]({}, {}) Unsupported item type id: {}", id, itemId, itemTypeId);
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            logger.error("[DouYinApiProduct]({}, {}) generate data failed", id, itemId, e);
+            throw new IllegalStateException("Douyin response data is incomplete", e);
         }
         publicData = new PublicTiktokDataRespModel(this.itemTypeId, this.itemInfo, this.musicItemInfo, this.roomInfoData);
         logger.info("[DouYinApiProduct]({}, {}) publicData: {}", id, itemId, publicData);
         return publicData;
+    }
+
+    private ItemInfoRespModel parseItemInfoResponse(String response) throws IOException {
+        if (!StringUtils.hasText(response)) {
+            throw new IOException("Douyin detail response is empty");
+        }
+        try {
+            return GsonUtil.toBean(response, ItemInfoRespModel.class);
+        } catch (Exception exception) {
+            throw new IOException("Unable to parse Douyin detail response", exception);
+        }
+    }
+
+    private boolean hasAwemeDetail(ItemInfoRespModel response) {
+        return response != null && response.getAwemeDetailModel() != null;
+    }
+
+    private void requireAwemeDetail() {
+        if (!hasAwemeDetail(this.itemInfo)) {
+            throw new IllegalStateException("Douyin detail data is unavailable");
+        }
     }
 
     private Integer getVidMaxIndex(PlayAddrInfoModel playAddr, PlayAddrInfoModel playAddr265, PlayAddrInfoModel playAddrH264) {
