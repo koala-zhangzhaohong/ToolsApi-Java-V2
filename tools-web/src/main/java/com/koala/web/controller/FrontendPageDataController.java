@@ -170,6 +170,22 @@ public class FrontendPageDataController {
                 relayHlsPlaylist(mediaUrl, uri, servletRequest, servletResponse);
                 return;
             }
+            if (trustedProviderMedia) {
+                // The configured CDN relay currently redirects to a node whose TLS
+                // certificate is expired. Keep the browser on our stable endpoint and
+                // stream the trusted provider URL server-side instead. HttpClientUtil
+                // forwards the browser Range header and preserves the media response
+                // headers required for seeking and progressive playback.
+                HttpClientUtil.doRelay(
+                        mediaUrl,
+                        HeaderUtil.getMediaRelayHeader(mediaUrl, mediaDestination(servletRequest, false)),
+                        null,
+                        null,
+                        Map.of(HttpHeaders.CACHE_CONTROL, "no-store"),
+                        servletRequest,
+                        servletResponse);
+                return;
+            }
             cdnResourceProxyService.redirect(
                     servletResponse,
                     cdnResourceProxyService.mediaUrl(mediaUrl, null));
