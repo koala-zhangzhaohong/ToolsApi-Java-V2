@@ -29,7 +29,10 @@ function compileDate() {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '')
-  const backend = env.VITE_DEV_PROXY_TARGET || 'http://localhost:8080'
+  // Keep the browser dev server and the IDEA-launched API on the same IPv4
+  // loopback address. On macOS, resolving localhost to ::1 can make the
+  // proxy fail even though the backend is listening on 127.0.0.1.
+  const backend = env.VITE_DEV_PROXY_TARGET || 'http://127.0.0.1:8080'
 
   return {
     plugins: [react()],
