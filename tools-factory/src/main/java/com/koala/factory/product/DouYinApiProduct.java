@@ -638,26 +638,27 @@ public class DouYinApiProduct {
 
     private String doGetAbogusRequest(String inputUrl, String referer) throws IOException, URISyntaxException {
         /*
-         * Match the browser request order: x-secsdk-web-signature is generated
-         * for the complete web query first, then a_bogus is calculated over
-         * that signed query. The web signature also needs verifyFp/fp when the
+         * a_bogus is calculated from the ordinary detail query. After it is
+         * appended, generate x-secsdk-web-signature for the exact URL that is
+         * sent on the wire. The web signature also needs verifyFp/fp when the
          * browser identity cookie contains s_v_web_id.
          */
-        String uifid = getCookieValue("UIFID_TEMP");
-        if (!StringUtils.hasLength(uifid)) {
-            uifid = getCookieValue("UIFID");
-        }
-        String verifyFp = getCookieValue("s_v_web_id");
-        String webSignedUrl = DouYinWebSignUtil.sign(
-                inputUrl,
-                StringUtils.hasLength(uifid) ? uifid : "",
-                StringUtils.hasLength(verifyFp) ? verifyFp : "");
-        AbogusDataModel abogusDataModel = AbogusUtil.encrypt(webSignedUrl);
+        AbogusDataModel abogusDataModel = AbogusUtil.encrypt(inputUrl);
         if (Objects.isNull(abogusDataModel) || ObjectUtils.isEmpty(abogusDataModel.getUrl())) {
             logger.error("[DouYinApiProduct]({}, {}) encrypt error, encryptResult: {}", id, itemId, abogusDataModel);
             throw new NullPointerException("encrypt error");
         }
         logger.info("[DouYinApiProduct]({}, {}) encryptResult: {}", id, itemId, abogusDataModel);
+
+        String uifid = getCookieValue("UIFID_TEMP");
+        if (!StringUtils.hasLength(uifid)) {
+            uifid = getCookieValue("UIFID");
+        }
+        String verifyFp = getCookieValue("s_v_web_id");
+        String requestUrl = DouYinWebSignUtil.sign(
+                abogusDataModel.getUrl(),
+                StringUtils.hasLength(uifid) ? uifid : "",
+                StringUtils.hasLength(verifyFp) ? verifyFp : "");
         String response;
         // buildDetailPath() already includes the persisted msToken in the
         // signed query. Keep the same value in Cookie; the bundled signer also
@@ -681,7 +682,7 @@ public class DouYinApiProduct {
          */
         Map<String, String> headers = HeaderUtil.getDouYinWorkHeader(
                 msToken, ticket, cookieData, referer, uifid);
-        HttpClientUtil.HttpResult result = HttpClientUtil.getResponseQuickExact(abogusDataModel.getUrl(), headers);
+        HttpClientUtil.HttpResult result = HttpClientUtil.getResponseQuickExact(requestUrl, headers);
         response = result.body();
         logger.info("[DouYinApiProduct]({}, {}) detail response status={}, bodyLength={}",
                 id, itemId, result.statusCode(), response == null ? 0 : response.length());
