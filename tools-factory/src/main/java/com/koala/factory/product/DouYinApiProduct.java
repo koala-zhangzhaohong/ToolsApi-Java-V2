@@ -18,6 +18,7 @@ import com.koala.data.models.shortUrl.ShortDouYinItemDataModel;
 import com.koala.data.models.shortUrl.ShortImageDataModel;
 import com.koala.data.models.xbogus.XbogusDataModel;
 import com.koala.service.data.redis.service.RedisService;
+import com.koala.service.signature.DouyinSignatureService;
 import com.koala.service.utils.*;
 import lombok.Setter;
 import org.apache.hc.client5.http.cookie.Cookie;
@@ -76,6 +77,7 @@ public class DouYinApiProduct {
      * signed requests look like unrelated browser sessions.
      */
     private String detailWebId;
+    private String detailMsToken;
     @Setter
     private String cdnHost;
 
@@ -451,6 +453,12 @@ public class DouYinApiProduct {
             uifid = getCookieValue("UIFID");
         }
         String msToken = getCookieValue("msToken");
+        if (!StringUtils.hasLength(msToken)) {
+            if (!StringUtils.hasLength(detailMsToken)) {
+                detailMsToken = DouyinSignatureService.getInstance().generateMsToken();
+            }
+            msToken = detailMsToken;
+        }
         String verifyFp = getCookieValue("s_v_web_id");
         String webId = getCookieValue("webid");
         if (!StringUtils.hasLength(webId)) {
@@ -475,12 +483,12 @@ public class DouYinApiProduct {
                 .append("&pc_client_type=1")
                 .append("&pc_libra_divert=Windows")
                 .append("&support_h265=1")
-                .append("&support_dash=1")
-                .append("&version_code=290100")
-                .append("&version_name=29.1.0")
+                .append("&support_dash=0")
+                .append("&version_code=190500")
+                .append("&version_name=19.5.0")
                 .append("&cookie_enabled=true")
-                .append("&screen_width=1536")
-                .append("&screen_height=864")
+                .append("&screen_width=1280")
+                .append("&screen_height=720")
                 .append("&browser_language=zh-CN")
                 .append("&browser_platform=Win32")
                 .append("&browser_name=Chrome")
@@ -673,7 +681,7 @@ public class DouYinApiProduct {
         }
         String msToken = getCookieValue("msToken");
         if (!StringUtils.hasLength(msToken)) {
-            msToken = abogusDataModel.getMstoken();
+            msToken = detailMsToken;
         }
         /*
          * A 200 with an empty body is Douyin's silent rejection, not a
