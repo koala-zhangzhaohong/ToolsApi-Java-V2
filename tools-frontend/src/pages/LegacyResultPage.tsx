@@ -863,9 +863,12 @@ export default function LegacyResultPage() {
       </Card>}
       {data && id !== 7 && (
         <Space direction="vertical" size={20} className="full-width">
-          <Card title="数据详情" className="legacy-section-card">
+          <Card title="数据详情" className="legacy-section-card legacy-detail-card">
             <Row gutter={[16, 16]} align="middle">
-              <Col flex="auto"><Typography.Title level={4}>{data.desc || data.title || '未命名内容'}</Typography.Title><Typography.Text type="secondary"><UserOutlined /> {data.nickname || '未知作者'}</Typography.Text></Col>
+              <Col flex="auto" className="legacy-detail-main">
+                <Typography.Title level={4} className="legacy-detail-title">{data.desc || data.title || '未命名内容'}</Typography.Title>
+                <Typography.Text type="secondary" className="legacy-detail-author"><UserOutlined /> <span>{data.nickname || '未知作者'}</span></Typography.Text>
+              </Col>
               <Col className="legacy-ids"><Typography.Text type="secondary">{data.unique_id || data.room_id || data.song_id || '—'}</Typography.Text><Typography.Text type="secondary">{data.user_id || data.sec_uid || '—'}</Typography.Text></Col>
             </Row>
           </Card>
