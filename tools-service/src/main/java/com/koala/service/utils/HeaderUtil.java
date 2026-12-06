@@ -249,16 +249,51 @@ public class HeaderUtil {
     public static Map<String, String> getDouYinSpecialHeader(String token, String ticket, String cookieData, boolean isLive) {
         HashMap<String, String> header = new HashMap<>(0);
         header.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36");
-        header.put("Accept-Encoding", "None");
-        header.put("referer", "https://www.douyin.com/");
-        // header.put("Cookie", "ttwid=" + ticket + "; " + cookieData + " msToken=" + token + ";");
+        header.put("Accept-Encoding", "gzip, deflate");
+        header.put("Accept", "application/json, text/plain, */*");
+        header.put("Accept-Language", "zh-CN,zh;q=0.9");
+        header.put("referer", isLive ? "https://live.douyin.com/" : "https://www.douyin.com/");
         if (isLive) {
-            header.put("Cookie", "msToken=" + token + "; ttwid=" + ticket + "; odin_tt=324fb4ea4a89c0c05827e18a1ed9cf9bf8a17f7705fcc793fec935b637867e2a5a9b8168c885554d029919117a18ba69; passport_csrf_token=f61602fc63757ae0e4fd9d6bdcee4810;");
-        } else {
-            header.put("Cookie", cookieData + "msToken=" + token + "; ttwid=" + ticket + ";");
+            header.put("Cache-Control", "no-cache");
+            header.put("Pragma", "no-cache");
+            header.put("Origin", "https://live.douyin.com");
+            header.put("Sec-Fetch-Site", "same-origin");
+            header.put("Sec-Fetch-Mode", "cors");
+            header.put("Sec-Fetch-Dest", "empty");
+            header.put("sec-ch-ua", "\"Google Chrome\";v=\"139\", \"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"139\"");
+            header.put("sec-ch-ua-mobile", "?0");
+            header.put("sec-ch-ua-platform", "\"Windows\"");
         }
-        header.put("X-FORWARDED-FOR", getRandomIpAddress());
-        header.put("CLIENT-IP", getRandomIpAddress());
+        /*
+         * Do not discard the configured browser cookie for live requests.
+         * A hard-coded odin_tt/passport_csrf_token pair does not match the
+         * signed session and can produce HTTP 200 with an empty payload.
+         */
+        String normalizedCookie = withoutCookie(cookieData, "msToken");
+        normalizedCookie = withoutCookie(normalizedCookie, "ttwid");
+        StringBuilder cookie = new StringBuilder();
+        if (StringUtils.hasLength(normalizedCookie)) {
+            cookie.append(normalizedCookie.trim());
+            if (!cookie.toString().endsWith(";")) {
+                cookie.append(';');
+            }
+        }
+        if (StringUtils.hasLength(token)) {
+            cookie.append(" msToken=").append(token).append(';');
+        }
+        if (StringUtils.hasLength(ticket)) {
+            cookie.append(" ttwid=").append(ticket).append(';');
+        }
+        if (cookie.length() > 0) {
+            header.put("Cookie", cookie.toString().trim());
+        }
+        // live-watcher does not spoof client IP headers. A random pair can
+        // disagree with the browser cookie and cause a valid signed request
+        // to be silently discarded by Douyin.
+        if (!isLive) {
+            header.put("X-FORWARDED-FOR", getRandomIpAddress());
+            header.put("CLIENT-IP", getRandomIpAddress());
+        }
         return header;
     }
 

@@ -79,6 +79,7 @@ public class DouYinApiProduct {
     private String detailWebId;
     private String detailMsToken;
     private String detailUifid;
+    private String liveMsToken;
     @Setter
     private String cdnHost;
 
@@ -212,14 +213,18 @@ public class DouYinApiProduct {
                     }
                 }
                 case LIVE_TYPE_1, LIVE_TYPE_2 -> {
-                    String liveInfoDataPath = "https://live.douyin.com/webcast/room/web/enter/?aid=6383&device_platform=web&web_rid=" + this.itemId;
+                    String liveInfoDataPath = buildLiveRoomPath();
                     logger.info("[DouYinApiProduct]({}, {}) liveInfoDataPath: {}", id, this.itemId, liveInfoDataPath);
-                    String liveInfoDataResponse = doGetXbogusRequest(liveInfoDataPath);
+                    String liveInfoDataResponse = doGetXbogusRequest(liveInfoDataPath,
+                            "https://live.douyin.com/" + this.itemId);
                     logger.info("[DouYinApiProduct]({}, {}) liveInfoDataResponse: {}", id, this.itemId, liveInfoDataResponse);
+                    if (!StringUtils.hasText(liveInfoDataResponse)) {
+                        throw new IOException("Douyin live room response is empty");
+                    }
                     try {
                         this.roomInfoData = GsonUtil.toBean(liveInfoDataResponse, RoomInfoDataRespModel.class);
-                    } catch (Exception e) {
-                        e.printStackTrace();
+                    } catch (Exception exception) {
+                        throw new IOException("Unable to parse Douyin live room response", exception);
                     }
                 }
                 case IMAGE_TYPE ->
@@ -281,6 +286,7 @@ public class DouYinApiProduct {
                     }
                 }
                 case LIVE_TYPE_1, LIVE_TYPE_2 -> {
+                    requireLiveRoom();
                     if (!Objects.isNull(this.roomInfoData.getData().getData().get(0))) {
                         String roomId = this.roomInfoData.getData().getEnterRoomId();
                         this.roomInfoData.getData().getData().get(0).setRankListData(host + "tools/DouYin/api/ranklist/audience?roomId=" + roomId + "&version=3&extra=0");
@@ -445,6 +451,75 @@ public class DouYinApiProduct {
             return GsonUtil.toBean(response, ItemInfoRespModel.class);
         } catch (Exception exception) {
             throw new IOException("Unable to parse Douyin detail response", exception);
+        }
+    }
+
+    /**
+     * Keep the live room request compatible with the browser request used by
+     * live-watcher. The endpoint still returns the JSON shape consumed by the
+     * existing ToolsApi response; this is not the protobuf IM endpoint used
+     * only by the listener.
+     */
+    private String buildLiveRoomPath() {
+        StringBuilder path = new StringBuilder("https://live.douyin.com/webcast/room/web/enter/?")
+                .append("aid=6383")
+                .append("&device_platform=web")
+                .append("&channel=channel_pc_web")
+                .append("&source=channel_pc_web")
+                .append("&update_version_code=170400")
+                .append("&pc_client_type=1")
+                .append("&version_code=190500")
+                .append("&version_name=19.5.0")
+                .append("&cookie_enabled=true")
+                .append("&screen_width=1280")
+                .append("&screen_height=720")
+                .append("&browser_language=zh-CN")
+                .append("&browser_platform=Win32")
+                .append("&browser_name=Chrome")
+                .append("&browser_version=139.0.0.0")
+                .append("&browser_online=true")
+                .append("&engine_name=Blink")
+                .append("&engine_version=139.0.0.0")
+                .append("&os_name=Windows")
+                .append("&os_version=10")
+                .append("&cpu_core_num=16")
+                .append("&device_memory=8")
+                .append("&platform=PC")
+                .append("&downlink=10")
+                .append("&effective_type=4g")
+                .append("&round_trip_time=250")
+                .append("&web_rid=").append(encodeQueryValue(this.itemId));
+        String msToken = getLiveMsToken();
+        if (StringUtils.hasLength(msToken)) {
+            path.append("&msToken=").append(encodeQueryValue(msToken));
+        }
+        return path.toString();
+    }
+
+    private String getLiveMsToken() {
+        String configured = getCookieValue("msToken");
+        if (StringUtils.hasLength(configured)) {
+            return configured;
+        }
+        if (!StringUtils.hasLength(liveMsToken)) {
+            liveMsToken = DouyinSignatureService.getInstance().generateMsToken();
+        }
+        return liveMsToken;
+    }
+
+    private void requireLiveRoom() {
+        if (this.roomInfoData == null
+                || this.roomInfoData.getData() == null
+                || this.roomInfoData.getData().getData() == null
+                || this.roomInfoData.getData().getData().isEmpty()
+                || this.roomInfoData.getData().getData().get(0) == null) {
+            throw new IllegalStateException("Douyin live room response has no room data");
+        }
+        var room = this.roomInfoData.getData().getData().get(0);
+        if (room.getStreamUrl() == null
+                || room.getStreamUrl().getFlvPullUrl() == null
+                || !StringUtils.hasLength(room.getStreamUrl().getFlvPullUrl().getFullHd1())) {
+            throw new IllegalStateException("Douyin live room response has no playable FLV stream");
         }
     }
 
@@ -628,6 +703,10 @@ public class DouYinApiProduct {
     }
 
     private String doGetXbogusRequest(String inputUrl) throws IOException, URISyntaxException {
+        return doGetXbogusRequest(inputUrl, null);
+    }
+
+    private String doGetXbogusRequest(String inputUrl, String referer) throws IOException, URISyntaxException {
         XbogusDataModel xbogusDataModel = XbogusUtil.encrypt(inputUrl);
         if (Objects.isNull(xbogusDataModel) || ObjectUtils.isEmpty(xbogusDataModel.getUrl())) {
             logger.error("[DouYinApiProduct]({}, {}) encrypt error, encryptResult: {}", id, itemId, xbogusDataModel);
@@ -637,11 +716,22 @@ public class DouYinApiProduct {
         String response;
         boolean isLive = Objects.equals(this.itemTypeId, LIVE_TYPE_1.getCode()) || Objects.equals(this.itemTypeId, LIVE_TYPE_2.getCode());
         String ticket = StringUtils.hasLength(xbogusDataModel.getTtwid())
-                ? xbogusDataModel.getTtwid() : getTicket();
+                ? xbogusDataModel.getTtwid() : getCookieValue("ttwid");
+        if (!StringUtils.hasLength(ticket)) {
+            ticket = isLive
+                    ? DouyinSignatureService.getInstance().getTtwid()
+                    : getTicket();
+        }
+        String token = isLive ? getLiveMsToken() : xbogusDataModel.getMstoken();
         int retryTime = 0;
         while (retryTime < MAX_RETRY_TIMES) {
-            response = HttpClientUtil.doGet(xbogusDataModel.getUrl(), HeaderUtil.getDouYinSpecialHeader(
-                    xbogusDataModel.getMstoken(), ticket, cookieData, isLive), null);
+            Map<String, String> headers = HeaderUtil.getDouYinSpecialHeader(
+                    token, ticket, cookieData, isLive);
+            if (isLive && StringUtils.hasLength(referer)) {
+                headers.put("Referer", referer);
+                headers.put("referer", referer);
+            }
+            response = HttpClientUtil.doGet(xbogusDataModel.getUrl(), headers, null);
             if (StringUtils.hasLength(response)) {
                 return response;
             }
