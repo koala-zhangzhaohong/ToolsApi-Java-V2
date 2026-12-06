@@ -47,12 +47,13 @@ public final class NodeDouYinBrowserClient {
                 if (response == null) {
                     throw new IOException("Douyin detail browser process closed its output");
                 }
-                Map<String, String> result = GsonUtil.toBean(response, Map.class);
-                if (!Boolean.parseBoolean(result.getOrDefault("ok", "false"))) {
+                Map<String, Object> result = GsonUtil.toBean(response, Map.class);
+                boolean ok = Boolean.parseBoolean(String.valueOf(result.getOrDefault("ok", false)));
+                if (!ok) {
                     throw new IOException("Douyin detail browser request failed: "
-                            + result.getOrDefault("error", "unknown error"));
+                            + String.valueOf(result.getOrDefault("error", "unknown error")));
                 }
-                return result.getOrDefault("body", "");
+                return String.valueOf(result.getOrDefault("body", ""));
             } catch (IOException exception) {
                 stopServer();
                 throw exception;

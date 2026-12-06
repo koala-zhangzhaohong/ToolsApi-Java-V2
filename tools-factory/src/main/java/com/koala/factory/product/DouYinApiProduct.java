@@ -78,6 +78,7 @@ public class DouYinApiProduct {
      */
     private String detailWebId;
     private String detailMsToken;
+    private String detailUifid;
     @Setter
     private String cdnHost;
 
@@ -452,13 +453,13 @@ public class DouYinApiProduct {
         if (!StringUtils.hasLength(uifid)) {
             uifid = getCookieValue("UIFID");
         }
-        String msToken = getCookieValue("msToken");
-        if (!StringUtils.hasLength(msToken)) {
-            if (!StringUtils.hasLength(detailMsToken)) {
-                detailMsToken = DouyinSignatureService.getInstance().generateMsToken();
+        if (!StringUtils.hasLength(uifid)) {
+            if (!StringUtils.hasLength(detailUifid)) {
+                detailUifid = randomUifid();
             }
-            msToken = detailMsToken;
+            uifid = detailUifid;
         }
+        String msToken = getCookieValue("msToken");
         String verifyFp = getCookieValue("s_v_web_id");
         String webId = getCookieValue("webid");
         if (!StringUtils.hasLength(webId)) {
@@ -482,7 +483,7 @@ public class DouYinApiProduct {
                 .append("&update_version_code=170400")
                 .append("&pc_client_type=1")
                 .append("&pc_libra_divert=Windows")
-                .append("&support_h265=1")
+                .append("&support_h265=0")
                 .append("&support_dash=0")
                 .append("&version_code=190500")
                 .append("&version_name=19.5.0")
@@ -503,15 +504,28 @@ public class DouYinApiProduct {
                 .append("&platform=PC")
                 .append("&downlink=10")
                 .append("&effective_type=4g")
-                .append("&round_trip_time=200")
+                .append("&round_trip_time=250")
                 .append("&webid=").append(encodeQueryValue(webId));
         if (StringUtils.hasLength(msToken)) {
             path.append("&msToken=").append(encodeQueryValue(msToken));
         }
-        if (StringUtils.hasLength(uifid)) {
-            path.append("&uifid=").append(encodeQueryValue(uifid));
+        path.append("&uifid=").append(encodeQueryValue(uifid));
+        if (StringUtils.hasLength(verifyFp)) {
+            // The web page sends both aliases for the browser fingerprint.
+            // Omitting them can produce HTTP 200 with an empty detail body.
+            path.append("&verifyFp=").append(encodeQueryValue(verifyFp));
+            path.append("&fp=").append(encodeQueryValue(verifyFp));
         }
         return path.toString();
+    }
+
+    private String randomUifid() {
+        String alphabet = "0123456789ABCDEF";
+        StringBuilder value = new StringBuilder(44);
+        for (int i = 0; i < 44; i++) {
+            value.append(alphabet.charAt(ThreadLocalRandom.current().nextInt(alphabet.length())));
+        }
+        return value.toString();
     }
 
     private String encodeQueryValue(String value) {
@@ -645,48 +659,27 @@ public class DouYinApiProduct {
     }
 
     private String doGetAbogusRequest(String inputUrl, String referer) throws IOException, URISyntaxException {
-        /*
-         * a_bogus is calculated from the ordinary detail query. After it is
-         * appended, generate x-secsdk-web-signature for the exact URL that is
-         * sent on the wire. The web signature also needs verifyFp/fp when the
-         * browser identity cookie contains s_v_web_id.
-         */
-        AbogusDataModel abogusDataModel = AbogusUtil.encrypt(inputUrl);
-        if (Objects.isNull(abogusDataModel) || ObjectUtils.isEmpty(abogusDataModel.getUrl())) {
-            logger.error("[DouYinApiProduct]({}, {}) encrypt error, encryptResult: {}", id, itemId, abogusDataModel);
-            throw new NullPointerException("encrypt error");
-        }
-        logger.info("[DouYinApiProduct]({}, {}) encryptResult: {}", id, itemId, abogusDataModel);
-
         String uifid = getCookieValue("UIFID_TEMP");
         if (!StringUtils.hasLength(uifid)) {
             uifid = getCookieValue("UIFID");
         }
-        String verifyFp = getCookieValue("s_v_web_id");
-        String requestUrl = DouYinWebSignUtil.sign(
-                abogusDataModel.getUrl(),
-                StringUtils.hasLength(uifid) ? uifid : "",
-                StringUtils.hasLength(verifyFp) ? verifyFp : "");
-        String response;
-        // buildDetailPath() already includes the persisted msToken in the
-        // signed query. Keep the same value in Cookie; the bundled signer also
-        // returns a random helper token, but that token is not present in the
-        // signed URL and must not be mixed into this request.
-        String ticket = getCookieValue("ttwid");
-        if (!StringUtils.hasLength(ticket)) {
-            ticket = abogusDataModel.getTtwid();
+        if (!StringUtils.hasLength(uifid)) {
+            uifid = detailUifid;
         }
+        String requestUrl = NodeDouYinSigner.signDetail(inputUrl, uifid);
+        String response;
+        // Keep the same persisted identity in the query and Cookie. Do not
+        // introduce the random helper token produced by older signing flows.
+        String ticket = getCookieValue("ttwid");
         if (!StringUtils.hasLength(ticket)) {
             ticket = getTicket();
         }
         String msToken = getCookieValue("msToken");
-        if (!StringUtils.hasLength(msToken)) {
-            msToken = detailMsToken;
-        }
         /*
-         * A 200 with an empty body is Douyin's silent rejection, not a
-         * transient transport failure. Retrying the identical request only
-         * wastes time and delays the browser fallback.
+         * Keep the detail request's Cookie and query identity aligned with the
+         * browser. In particular, do not invent an msToken when the browser
+         * session did not issue one; a random token in only the signed HTTP
+         * request makes Douyin silently return HTTP 200 with an empty body.
          */
         Map<String, String> headers = HeaderUtil.getDouYinWorkHeader(
                 msToken, ticket, cookieData, referer, uifid);

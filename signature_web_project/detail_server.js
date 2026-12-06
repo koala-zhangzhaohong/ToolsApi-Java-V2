@@ -35,9 +35,110 @@ function parseCookieHeader(cookieHeader) {
     .filter(Boolean);
 }
 
+function isDetailUrl(url) {
+  const normalized = String(url || "").toLowerCase();
+  return normalized.includes("/aweme/v1/web/aweme/detail")
+    || (normalized.includes("aweme") && normalized.includes("detail"));
+}
+
+function logUrl(url) {
+  try {
+    const parsed = new URL(url);
+    const keys = [...new Set([...parsed.searchParams.keys()])].join(",");
+    return `${parsed.origin}${parsed.pathname}?keys=${keys}`;
+  } catch (error) {
+    return String(url || "");
+  }
+}
+
 function detailResponse(response) {
-  return response.url().includes("/aweme/v1/web/aweme/detail/")
-    && response.status() === 200;
+  return isDetailUrl(response.url());
+}
+
+function waitForDetailBody(page, timeout) {
+  return new Promise((resolve, reject) => {
+    let finished = false;
+    let lastJson = null;
+    let lastMeta = null;
+    const detailRequests = new Set();
+    const timer = setTimeout(() => {
+      cleanup();
+      if (lastJson) {
+        resolve({ body: lastJson, meta: lastMeta });
+      } else {
+        const suffix = detailRequests.size
+          ? `; observed ${detailRequests.size} detail request(s) without JSON body`
+          : "; no detail request was observed";
+        reject(new Error(`timed out waiting for Douyin detail response${suffix}`));
+      }
+    }, timeout);
+
+    const cleanup = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      page.off("request", onRequest);
+      page.off("requestfailed", onRequestFailed);
+      page.off("response", onResponse);
+    };
+
+    const onRequest = request => {
+      if (!isDetailUrl(request.url())) return;
+      detailRequests.add(request.url());
+      process.stderr.write(
+        `[douyin-detail] request method=${request.method()} url=${logUrl(request.url())}\n`
+      );
+    };
+
+    const onRequestFailed = request => {
+      if (!isDetailUrl(request.url())) return;
+      process.stderr.write(
+        `[douyin-detail] requestfailed url=${logUrl(request.url())} ` +
+        `error=${request.failure() ? request.failure().errorText : "unknown"}\n`
+      );
+    };
+
+    const onResponse = async response => {
+      if (!detailResponse(response)) return;
+      try {
+        const body = await response.text();
+        const meta = {
+          url: response.url(),
+          status: response.status(),
+          contentType: response.headers()["content-type"] || "",
+          bodyLength: body.length
+        };
+        process.stderr.write(
+          `[douyin-detail] url=${logUrl(meta.url)} status=${meta.status} ` +
+          `contentType=${meta.contentType} bodyLength=${meta.bodyLength}\n`
+        );
+        let payload = null;
+        try {
+          payload = JSON.parse(body);
+        } catch (error) {
+          // Ignore non-JSON detail responses and keep listening.
+        }
+        if (payload) {
+          lastJson = body;
+          lastMeta = meta;
+          // A filtered response such as {"aweme_detail":null} is still a
+          // valid Douyin response. Return it immediately so Java can expose
+          // filter_reason instead of retrying the browser for 45 seconds.
+          cleanup();
+          resolve({ body, meta });
+        }
+      } catch (error) {
+        process.stderr.write(
+          `[douyin-detail] response body read failed url=${logUrl(response.url())} ` +
+          `error=${error && error.message ? error.message : error}\n`
+        );
+      }
+    };
+
+    page.on("request", onRequest);
+    page.on("requestfailed", onRequestFailed);
+    page.on("response", onResponse);
+  });
 }
 
 async function readDetail(page, workUrl) {
@@ -48,34 +149,36 @@ async function readDetail(page, workUrl) {
   }
 
   for (const currentUrl of workUrls) {
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
       let captured = null;
-      const responsePromise = page.waitForResponse(async response => {
-        if (!detailResponse(response)) return false;
-        try {
-          const body = await response.text();
-          if (body && body.trim().startsWith("{")) {
-            captured = body;
-            return true;
-          }
-        } catch (error) {
-          lastError = error;
-        }
-        return false;
-      }, { timeout: 15000 });
+      let responseMeta = null;
+      const responsePromise = waitForDetailBody(page, 10000);
 
       try {
         if (attempt === 1 || currentUrl !== workUrl) {
-          await page.goto(currentUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
+          // The page keeps long-lived analytics/media requests open. Waiting
+          // for DOMContentLoaded adds an unrelated 30s delay before the API
+          // response listener can finish.
+          await page.goto(currentUrl, { waitUntil: "commit", timeout: 15000 });
         } else {
-          await page.reload({ waitUntil: "domcontentloaded", timeout: 30000 });
+          await page.reload({ waitUntil: "commit", timeout: 15000 });
         }
-        await responsePromise;
+        const result = await responsePromise;
+        captured = result.body;
+        responseMeta = result.meta;
+        process.stderr.write(
+          `[douyin-detail] captured pageUrl=${page.url()} ` +
+          `responseUrl=${logUrl(responseMeta.url)}\n`
+        );
       } catch (error) {
         lastError = error;
+        process.stderr.write(
+          `[douyin-detail] attempt=${attempt} pageUrl=${page.url()} ` +
+          `error=${error && error.message ? error.message : error}\n`
+        );
       }
       if (captured) return captured;
-      if (attempt < 3) {
+      if (attempt < 2) {
         await new Promise(resolve => setTimeout(resolve, 500 * attempt));
       }
     }
@@ -86,13 +189,20 @@ async function readDetail(page, workUrl) {
 let browser;
 let context;
 let page;
+let pageWarmed = false;
 
 async function ensureBrowser() {
   if (!browser) {
     browser = await chromium.launch({
       headless: true,
       executablePath,
-      args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--lang=zh-CN"]
+      args: [
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        "--disable-blink-features=AutomationControlled",
+        "--lang=zh-CN"
+      ]
     });
     context = await browser.newContext({
       locale: "zh-CN",
@@ -102,6 +212,15 @@ async function ensureBrowser() {
       extraHTTPHeaders: { "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8" }
     });
     page = await context.newPage();
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "webdriver", { get: () => undefined });
+      Object.defineProperty(navigator, "platform", { get: () => "Win32" });
+      Object.defineProperty(navigator, "oscpu", { get: () => "Windows NT 10.0; Win64; x64" });
+      Object.defineProperty(navigator, "hardwareConcurrency", { get: () => 16 });
+      Object.defineProperty(navigator, "deviceMemory", { get: () => 8 });
+      Object.defineProperty(navigator, "language", { get: () => "zh-CN" });
+      Object.defineProperty(navigator, "languages", { get: () => ["zh-CN", "zh", "en"] });
+    });
   }
   return page;
 }
@@ -111,22 +230,56 @@ async function handle(request) {
   const currentPage = await ensureBrowser();
   const cookies = parseCookieHeader(request.cookie);
   if (cookies.length) await context.addCookies(cookies);
+  if (!pageWarmed) {
+    try {
+      process.stderr.write("[douyin-detail] warming browser session on douyin home page\n");
+      await currentPage.goto("https://www.douyin.com/", {
+        waitUntil: "commit",
+        timeout: 10000
+      });
+      await currentPage.waitForTimeout(3000);
+      pageWarmed = true;
+      process.stderr.write(
+        `[douyin-detail] browser session warmed pageUrl=${currentPage.url()}\n`
+      );
+    } catch (error) {
+      process.stderr.write(
+        `[douyin-detail] browser warm-up failed pageUrl=${currentPage.url()} ` +
+        `error=${error && error.message ? error.message : error}\n`
+      );
+      // A navigation timeout can occur because Douyin keeps analytics
+      // connections open even after the page is usable. The following detail
+      // request proves the context is still usable, so do not repeat the
+      // expensive warm-up on every request.
+      pageWarmed = true;
+    }
+  }
   const workUrl = `https://www.douyin.com/${request.note ? "note" : "video"}/${encodeURIComponent(request.awemeId)}`;
   return readDetail(currentPage, workUrl);
 }
 
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-input.on("line", async line => {
+let requestQueue = Promise.resolve();
+input.on("line", line => {
   if (!line.trim()) return;
-  try {
-    const body = await handle(JSON.parse(line));
-    process.stdout.write(JSON.stringify({ ok: true, body }) + "\n");
-  } catch (error) {
-    process.stdout.write(JSON.stringify({
-      ok: false,
-      error: String(error && error.stack ? error.stack : error)
-    }) + "\n");
-  }
+  requestQueue = requestQueue
+    .then(async () => {
+      try {
+        const body = await handle(JSON.parse(line));
+        process.stdout.write(JSON.stringify({ ok: true, body }) + "\n");
+      } catch (error) {
+        process.stdout.write(JSON.stringify({
+          ok: false,
+          error: String(error && error.stack ? error.stack : error)
+        }) + "\n");
+      }
+    })
+    .catch(error => {
+      process.stdout.write(JSON.stringify({
+        ok: false,
+        error: String(error && error.stack ? error.stack : error)
+      }) + "\n");
+    });
 });
 
 async function shutdown() {

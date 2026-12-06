@@ -15,6 +15,6 @@ class DouyinSignatureServiceTest {
         assertFalse(service.generateXBogus(query, DouyinSignatureService.USER_AGENT).isBlank());
         assertFalse(service.generateABogus(query, "").isBlank());
         assertFalse(service.generateLiveSignature("123456", "78910").isBlank());
-        assertEquals(107, service.generateMsToken().length());
+        assertEquals(156, service.generateMsToken().length());
     }
 }

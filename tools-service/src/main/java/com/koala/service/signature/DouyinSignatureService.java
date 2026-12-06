@@ -91,8 +91,8 @@ public final class DouyinSignatureService {
     }
 
     public String generateMsToken() {
-        StringBuilder token = new StringBuilder(107);
-        for (int index = 0; index < 107; index++) {
+        StringBuilder token = new StringBuilder(156);
+        for (int index = 0; index < 156; index++) {
             token.append(TOKEN_CHARS.charAt(secureRandom.nextInt(TOKEN_CHARS.length())));
         }
         return token.toString();

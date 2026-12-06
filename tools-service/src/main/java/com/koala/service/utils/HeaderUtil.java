@@ -284,9 +284,6 @@ public class HeaderUtil {
         header.put("sec-ch-ua", "\"Google Chrome\";v=\"139\", \"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"139\"");
         header.put("sec-ch-ua-mobile", "?0");
         header.put("sec-ch-ua-platform", "\"Windows\"");
-        if (StringUtils.hasLength(uifid)) {
-            header.put("uifid", uifid);
-        }
         /*
          * The signer may generate a new msToken/ttwid for this request. Do not
          * leave older values from the imported cookie in the header, because

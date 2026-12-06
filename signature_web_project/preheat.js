@@ -17,7 +17,13 @@ const executablePath = browserCandidates.find(path => fs.existsSync(path));
   const browser = await chromium.launch({
     headless: true,
     executablePath,
-    args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--lang=zh-CN"]
+    args: [
+      "--no-sandbox",
+      "--disable-dev-shm-usage",
+      "--disable-gpu",
+      "--disable-blink-features=AutomationControlled",
+      "--lang=zh-CN"
+    ]
   });
   try {
     const context = await browser.newContext({
@@ -26,6 +32,15 @@ const executablePath = browserCandidates.find(path => fs.existsSync(path));
         + "(KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"
     });
     const page = await context.newPage();
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "webdriver", { get: () => undefined });
+      Object.defineProperty(navigator, "platform", { get: () => "Win32" });
+      Object.defineProperty(navigator, "oscpu", { get: () => "Windows NT 10.0; Win64; x64" });
+      Object.defineProperty(navigator, "hardwareConcurrency", { get: () => 16 });
+      Object.defineProperty(navigator, "deviceMemory", { get: () => 8 });
+      Object.defineProperty(navigator, "language", { get: () => "zh-CN" });
+      Object.defineProperty(navigator, "languages", { get: () => ["zh-CN", "zh", "en"] });
+    });
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
     await page.waitForTimeout(5000);
     const cookies = await context.cookies("https://www.douyin.com/");

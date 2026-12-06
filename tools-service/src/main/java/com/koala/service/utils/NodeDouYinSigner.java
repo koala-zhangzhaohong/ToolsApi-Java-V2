@@ -48,8 +48,16 @@ public final class NodeDouYinSigner {
         String request = GsonUtil.toString(Map.of(
                 "type", "web",
                 "url", url,
+                "uifid", uifid == null ? "" : uifid));
+        return executeRaw(request).get("url");
+    }
+
+    public static String signDetail(String url, String uifid) throws IOException {
+        String request = GsonUtil.toString(Map.of(
+                "type", "detail",
+                "url", url,
                 "uifid", uifid == null ? "" : uifid,
-                "verifyFp", verifyFp == null ? "" : verifyFp));
+                "userAgent", USER_AGENT));
         return executeRaw(request).get("url");
     }
 

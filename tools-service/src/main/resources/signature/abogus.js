@@ -31,8 +31,10 @@ class ABogus {
             128, 126, 122, 98, 66, 11, 14, 40, 49, 110, 110, 173, 67, 96, 138, 252
         ];
 
+        // Keep the embedded browser fingerprint aligned with the detail query
+        // and the Windows Chrome User-Agent used by the HTTP client.
         this.browser = platform ? this.generateBrowserInfo(platform) :
-            "1536|742|1536|864|0|0|0|0|1536|864|1536|864|1536|742|24|24|MacIntel";
+            "1280|720|1280|720|0|0|0|0|1280|720|1280|720|1280|720|24|24|Win32";
         this.browser_len = this.browser.length;
         this.browser_code = this.charCodeAt(this.browser);
     }
