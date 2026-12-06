@@ -188,9 +188,6 @@ button, input, textarea { font: inherit; }
 .legacy-detail-main { flex: 1 1 auto; min-width: 0; width: 0; }
 .legacy-detail-title {
   margin: 0 0 10px !important;
-  color: #1f2937;
-  font-size: clamp(22px, 3vw, 34px) !important;
-  line-height: 1.42 !important;
   letter-spacing: -.01em;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -671,8 +668,6 @@ button, input, textarea { font: inherit; }
   .legacy-detail-card .ant-row { flex-wrap: wrap; }
   .legacy-detail-title {
     margin-bottom: 8px !important;
-    font-size: clamp(21px, 6vw, 28px) !important;
-    line-height: 1.38 !important;
   }
   .legacy-detail-author { font-size: 13px; }
   .legacy-ids {
