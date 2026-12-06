@@ -71,6 +71,7 @@ public final class NodeDouYinBrowserClient {
         if (!Files.isRegularFile(scriptPath)) {
             throw new IOException("Douyin detail browser script not found: " + scriptPath.toAbsolutePath());
         }
+        System.err.println("[douyin-browser] starting script=" + scriptPath.toAbsolutePath());
         String node = System.getProperty("douyin.node.command", "node");
         serverProcess = new ProcessBuilder(node, scriptPath.toString())
                 .directory(scriptPath.toAbsolutePath().getParent().toFile())

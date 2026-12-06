@@ -453,12 +453,9 @@ public class DouYinApiProduct {
         if (!StringUtils.hasLength(uifid)) {
             uifid = getCookieValue("UIFID");
         }
-        if (!StringUtils.hasLength(uifid)) {
-            if (!StringUtils.hasLength(detailUifid)) {
-                detailUifid = randomUifid();
-            }
-            uifid = detailUifid;
-        }
+        // UIFID is issued by Douyin's browser session. Never invent one for
+        // the HTTP path: a random UIFID makes the query/header/cookie identity
+        // inconsistent and Douyin answers with HTTP 200 and an empty body.
         String msToken = getCookieValue("msToken");
         String verifyFp = getCookieValue("s_v_web_id");
         String webId = getCookieValue("webid");
@@ -466,11 +463,9 @@ public class DouYinApiProduct {
             webId = getCookieValue("tt_webid");
         }
         if (!StringUtils.hasLength(webId)) {
-            if (!StringUtils.hasLength(detailWebId)) {
-                detailWebId = String.valueOf(ThreadLocalRandom.current()
-                        .nextLong(100000000000000000L, 999999999999999999L));
-            }
-            webId = detailWebId;
+            // The current web implementation uses 0 when no persisted webid
+            // exists. Do not create a new identity for every detail request.
+            webId = "0";
         }
 
         StringBuilder path = new StringBuilder("https://www.douyin.com/aweme/v1/web/aweme/detail/?")
@@ -509,7 +504,9 @@ public class DouYinApiProduct {
         if (StringUtils.hasLength(msToken)) {
             path.append("&msToken=").append(encodeQueryValue(msToken));
         }
-        path.append("&uifid=").append(encodeQueryValue(uifid));
+        if (StringUtils.hasLength(uifid)) {
+            path.append("&uifid=").append(encodeQueryValue(uifid));
+        }
         if (StringUtils.hasLength(verifyFp)) {
             // The web page sends both aliases for the browser fingerprint.
             // Omitting them can produce HTTP 200 with an empty detail body.

@@ -1,6 +1,8 @@
 const { chromium } = require("playwright-core");
 const fs = require("fs");
 const readline = require("readline");
+const crypto = require("crypto");
+const { sign_a_bogus } = require("./lib/js/abogus.js");
 
 const browserCandidates = [
   process.env.DOUYIN_BROWSER_PATH,
@@ -16,6 +18,8 @@ const browserCandidates = [
 const executablePath = browserCandidates.find(path => fs.existsSync(path));
 const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
   + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
+
+process.stderr.write(`[douyin-detail] script=${__filename}\n`);
 
 function parseCookieHeader(cookieHeader) {
   if (!cookieHeader) return [];
@@ -33,6 +37,88 @@ function parseCookieHeader(cookieHeader) {
       };
     })
     .filter(Boolean);
+}
+
+function encode(value) {
+  return encodeURIComponent(value == null ? "" : String(value))
+    .replace(/[!'()*]/g, ch => "%" + ch.charCodeAt(0).toString(16).toUpperCase());
+}
+
+function getCookie(cookies, ...names) {
+  const wanted = new Set(names);
+  const item = cookies.find(cookie => wanted.has(cookie.name));
+  return item ? item.value : "";
+}
+
+function signWebUrl(url, uifid) {
+  const parsed = new URL(url);
+  const pairs = [];
+  for (const [key, value] of parsed.searchParams) {
+    if (key !== "timestamp" && key !== "x-secsdk-web-signature") {
+      pairs.push(`${key}=${encode(value)}`);
+    }
+  }
+  if (uifid && !pairs.some(pair => pair.startsWith("uifid="))) {
+    pairs.push(`uifid=${encode(uifid)}`);
+  }
+  const timestamp = Math.floor(Date.now() / 1000);
+  const query = `${pairs.join("&")}&timestamp=${timestamp}`;
+  const signedUifid = (query.split("&").find(pair => pair.startsWith("uifid=")) || "").substring(6);
+  const plainText = `${signedUifid}_${timestamp}_A96D855A08C0A9707F8BEF0D9A527E4E_${query}`;
+  parsed.search = `${query}&x-secsdk-web-signature=${
+    crypto.createHash("md5").update(plainText).digest("hex")
+  }`;
+  return parsed.toString();
+}
+
+function buildDetailUrl(awemeId, cookies) {
+  const uifid = getCookie(cookies, "UIFID_TEMP", "UIFID");
+  const verifyFp = getCookie(cookies, "s_v_web_id");
+  const webId = getCookie(cookies, "webid", "tt_webid") || "0";
+  const msToken = getCookie(cookies, "msToken");
+  const params = new URLSearchParams({
+    device_platform: "webapp",
+    aid: "6383",
+    channel: "channel_pc_web",
+    aweme_id: awemeId,
+    request_source: "600",
+    origin_type: "video_page",
+    update_version_code: "170400",
+    pc_client_type: "1",
+    pc_libra_divert: "Windows",
+    support_h265: "0",
+    support_dash: "0",
+    version_code: "190500",
+    version_name: "19.5.0",
+    cookie_enabled: "true",
+    screen_width: "1280",
+    screen_height: "720",
+    browser_language: "zh-CN",
+    browser_platform: "Win32",
+    browser_name: "Chrome",
+    browser_version: "139.0.0.0",
+    browser_online: "true",
+    engine_name: "Blink",
+    engine_version: "139.0.0.0",
+    os_name: "Windows",
+    os_version: "10",
+    cpu_core_num: "16",
+    device_memory: "8",
+    platform: "PC",
+    downlink: "10",
+    effective_type: "4g",
+    round_trip_time: "250",
+    webid: webId
+  });
+  if (msToken) params.set("msToken", msToken);
+  if (uifid) params.set("uifid", uifid);
+  if (verifyFp) {
+    params.set("verifyFp", verifyFp);
+    params.set("fp", verifyFp);
+  }
+  const base = `https://www.douyin.com/aweme/v1/web/aweme/detail/?${params}`;
+  const withAbogus = `${base}&a_bogus=${encode(sign_a_bogus(params.toString(), USER_AGENT))}`;
+  return signWebUrl(withAbogus, uifid);
 }
 
 function isDetailUrl(url) {
@@ -186,6 +272,27 @@ async function readDetail(page, workUrl) {
   throw new Error(`Douyin detail response was not captured after retries${lastError ? `: ${lastError.message}` : ""}`);
 }
 
+async function readDetailApi(page, awemeId, cookies) {
+  const detailUrl = buildDetailUrl(awemeId, cookies);
+  const result = await page.evaluate(async url => {
+    const response = await fetch(url, {
+      credentials: "include",
+      headers: { "Accept": "application/json, text/plain, */*" }
+    });
+    return {
+      status: response.status,
+      contentType: response.headers.get("content-type") || "",
+      body: await response.text()
+    };
+  }, detailUrl);
+  process.stderr.write(
+    `[douyin-detail] direct browser api status=${result.status} ` +
+    `contentType=${result.contentType} bodyLength=${result.body.length}\n`
+  );
+  if (result.body && result.body.trim().startsWith("{")) return result.body;
+  throw new Error(`browser detail API returned empty body status=${result.status}`);
+}
+
 let browser;
 let context;
 let page;
@@ -254,8 +361,20 @@ async function handle(request) {
       pageWarmed = true;
     }
   }
-  const workUrl = `https://www.douyin.com/${request.note ? "note" : "video"}/${encodeURIComponent(request.awemeId)}`;
-  return readDetail(currentPage, workUrl);
+  try {
+    // The PC work page is CSR and can redirect/render without issuing the
+    // detail request. Ask the already warmed browser context to fetch the
+    // signed detail API directly; cookies and browser fingerprint stay in the
+    // same session.
+    return await readDetailApi(currentPage, request.awemeId, cookies);
+  } catch (directError) {
+    process.stderr.write(
+      `[douyin-detail] direct browser api failed: ${directError.message}; ` +
+      `falling back to page capture\n`
+    );
+    const workUrl = `https://www.douyin.com/${request.note ? "note" : "video"}/${encodeURIComponent(request.awemeId)}`;
+    return readDetail(currentPage, workUrl);
+  }
 }
 
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
