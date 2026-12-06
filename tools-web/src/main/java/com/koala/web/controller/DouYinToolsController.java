@@ -223,8 +223,8 @@ public class DouYinToolsController {
             parseFailure = e;
             logger.error("[DouYin] parse failed for {}", url, e);
         }
-        if (parseFailure instanceof DouyinLiveNotOnAirException) {
-            DouyinLiveNotOnAirException liveFailure = (DouyinLiveNotOnAirException) parseFailure;
+        DouyinLiveNotOnAirException liveFailure = findLiveNotOnAirException(parseFailure);
+        if (liveFailure != null) {
             logger.info("[DouYin] live room is not on air, url={}, roomStatus={}, itemStatus={}, statusStr={}",
                     url, liveFailure.getRoomStatus(), liveFailure.getItemStatus(), liveFailure.getStatusStr());
             return formatRespData(LIVE_NOT_ON_AIR, null);
@@ -380,6 +380,18 @@ public class DouYinToolsController {
             redirectStrategy.sendRedirect(request, response, hostManager.getFrontendHost() + "tools/json/printer/pro?id=3");
         }
         return formatRespData(GET_INFO_ERROR, null);
+    }
+
+    private DouyinLiveNotOnAirException findLiveNotOnAirException(Throwable failure) {
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        Throwable current = failure;
+        while (current != null && visited.add(current)) {
+            if (current instanceof DouyinLiveNotOnAirException liveFailure) {
+                return liveFailure;
+            }
+            current = current.getCause();
+        }
+        return null;
     }
 
     @HttpRequestRecorder

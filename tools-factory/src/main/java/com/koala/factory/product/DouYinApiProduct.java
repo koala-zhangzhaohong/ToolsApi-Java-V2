@@ -436,6 +436,11 @@ public class DouYinApiProduct {
                 case IMAGE_TYPE ->
                         logger.info("[DouYinApiProduct]({}, {}) Unsupported item type id: {}", id, itemId, itemTypeId);
             }
+        } catch (DouyinLiveNotOnAirException e) {
+            // Keep the business exception intact. The controller must return
+            // LIVE_NOT_ON_AIR instead of treating a stopped room as a generic
+            // parse failure and serving an old cached result.
+            throw e;
         } catch (Exception e) {
             logger.error("[DouYinApiProduct]({}, {}) generate data failed", id, itemId, e);
             throw new IllegalStateException("Douyin response data is incomplete", e);
@@ -522,12 +527,10 @@ public class DouYinApiProduct {
         Integer itemStatus = room.getStatus();
         // Scheduled/ended rooms can still contain stale stream metadata.
         // Only an explicit on-air status is allowed to produce live data.
-        // The room item status is the authoritative field on the current
-        // enter-room response. Some responses omit room_status or expose a
-        // different aggregate value, so use it only as a fallback.
-        boolean onAir = itemStatus != null
-                ? Objects.equals(itemStatus, LIVE_ROOM_ON_AIR_STATUS)
-                : Objects.equals(roomStatus, LIVE_ROOM_ON_AIR_STATUS);
+        // live-watcher reads roomInfo.room.status, which maps to data[0].status
+        // here. The outer room_status is an aggregate field and must not be
+        // used to turn a missing room status into an on-air result.
+        boolean onAir = Objects.equals(itemStatus, LIVE_ROOM_ON_AIR_STATUS);
         if (!onAir) {
             throw new DouyinLiveNotOnAirException(roomStatus, itemStatus, room.getStatusStr());
         }
