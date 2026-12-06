@@ -867,9 +867,11 @@ export default function LegacyResultPage() {
             <Row gutter={[16, 16]} align="middle">
               <Col flex="auto" className="legacy-detail-main">
                 <Typography.Title level={4} className="legacy-detail-title">{data.desc || data.title || '未命名内容'}</Typography.Title>
-                <Typography.Text type="secondary" className="legacy-detail-author"><UserOutlined /> <span>{data.nickname || '未知作者'}</span></Typography.Text>
+                <div className="legacy-detail-meta">
+                  <Typography.Text type="secondary" className="legacy-detail-author"><UserOutlined /> <span>{data.nickname || '未知作者'}</span></Typography.Text>
+                  <div className="legacy-ids"><Typography.Text type="secondary">{data.unique_id || data.room_id || data.song_id || '—'}</Typography.Text><Typography.Text type="secondary">{data.user_id || data.sec_uid || '—'}</Typography.Text></div>
+                </div>
               </Col>
-              <Col className="legacy-ids"><Typography.Text type="secondary">{data.unique_id || data.room_id || data.song_id || '—'}</Typography.Text><Typography.Text type="secondary">{data.user_id || data.sec_uid || '—'}</Typography.Text></Col>
             </Row>
           </Card>
           {ranks.length > 0 && <Card title="用户榜单查询" className="legacy-section-card"><div className="legacy-action-grid">{ranks.map(({ url, label }) => <Button key={url} href={`/tools/json/printer/pro?path=${encodeURIComponent(url)}&id=7&returnTo=${encodeURIComponent(rankReturnTo)}`} icon={<UserOutlined />}>{label}</Button>)}<Button className={maskedListenerStatus?.listening ? 'legacy-listener-button legacy-listener-button-stop' : maskedListenerStatus ? 'legacy-listener-button legacy-listener-button-start' : 'legacy-listener-button legacy-listener-button-status'} loading={maskedListenerLoading} icon={maskedListenerStatus?.listening ? <StopOutlined /> : maskedListenerStatus ? <RadarChartOutlined /> : <ReloadOutlined />} onClick={() => void toggleMaskedListener()}>{maskedListenerLoading ? '正在获取监听状态' : maskedListenerStatusError ? '重新获取监听状态' : maskedListenerStatus?.listening ? '关闭脱敏榜单反查监听' : '开启脱敏榜单反查监听'}</Button></div></Card>}
