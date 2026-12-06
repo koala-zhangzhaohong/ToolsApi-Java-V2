@@ -188,6 +188,7 @@ button, input, textarea { font: inherit; }
 .legacy-detail-main { flex: 1 1 auto; min-width: 0; width: 0; }
 .legacy-detail-title {
   margin: 0 0 10px !important;
+  padding: 0 !important;
   letter-spacing: -.01em;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -197,6 +198,8 @@ button, input, textarea { font: inherit; }
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  margin-inline: 0 !important;
+  padding: 0 !important;
   max-width: 100%;
   font-size: 14px;
   line-height: 1.5;
