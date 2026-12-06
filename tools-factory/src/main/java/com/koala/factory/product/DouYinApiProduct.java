@@ -17,6 +17,7 @@ import com.koala.data.models.douyin.v1.roomInfoData.RoomInfoDataRespModel;
 import com.koala.data.models.shortUrl.ShortDouYinItemDataModel;
 import com.koala.data.models.shortUrl.ShortImageDataModel;
 import com.koala.data.models.xbogus.XbogusDataModel;
+import com.koala.factory.exception.DouyinLiveNotOnAirException;
 import com.koala.service.data.redis.service.RedisService;
 import com.koala.service.signature.DouyinSignatureService;
 import com.koala.service.utils.*;
@@ -54,6 +55,7 @@ public class DouYinApiProduct {
     private final static Long DIRECT_EXPIRE_TIME = 3 * 24 * 60 * 60L;
     private final static String WEB_FROM = "web_code_link";
     private final static String AWEME_HOTSOON_APP = "aweme_hotsoon";
+    private static final int LIVE_ROOM_ON_AIR_STATUS = 2;
     private static final String TICKET_REGISTER_BODY = "{\"region\":\"cn\",\"aid\":1768,\"needFid\":false,\"service\":\"www.ixigua.com\",\"migrate_info\":{\"ticket\":\"\",\"source\":\"node\"},\"cbUrlProtocol\":\"https\",\"union\":true}";
     private static final Integer MAX_RETRY_TIMES = 10;
     private Integer version = 4;
@@ -516,6 +518,19 @@ public class DouYinApiProduct {
             throw new IllegalStateException("Douyin live room response has no room data");
         }
         var room = this.roomInfoData.getData().getData().get(0);
+        Integer roomStatus = this.roomInfoData.getData().getRoomStatus();
+        Integer itemStatus = room.getStatus();
+        // Scheduled/ended rooms can still contain stale stream metadata.
+        // Only an explicit on-air status is allowed to produce live data.
+        // The room item status is the authoritative field on the current
+        // enter-room response. Some responses omit room_status or expose a
+        // different aggregate value, so use it only as a fallback.
+        boolean onAir = itemStatus != null
+                ? Objects.equals(itemStatus, LIVE_ROOM_ON_AIR_STATUS)
+                : Objects.equals(roomStatus, LIVE_ROOM_ON_AIR_STATUS);
+        if (!onAir) {
+            throw new DouyinLiveNotOnAirException(roomStatus, itemStatus, room.getStatusStr());
+        }
         if (room.getStreamUrl() == null
                 || room.getStreamUrl().getFlvPullUrl() == null
                 || !StringUtils.hasLength(room.getStreamUrl().getFlvPullUrl().getFullHd1())) {

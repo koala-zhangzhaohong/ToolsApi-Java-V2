@@ -19,6 +19,7 @@ import com.koala.factory.builder.DouYinApiBuilder;
 import com.koala.factory.director.DouYinApiManager;
 import com.koala.factory.extra.tiktok.TiktokCookieUtil;
 import com.koala.factory.extra.tiktok.XGorgonUtil;
+import com.koala.factory.exception.DouyinLiveNotOnAirException;
 import com.koala.factory.product.DouYinApiProduct;
 import com.koala.service.custom.http.annotation.HttpRequestRecorder;
 import com.koala.service.custom.http.annotation.MixedHttpRequest;
@@ -207,6 +208,9 @@ public class DouYinToolsController {
                     }
                 } catch (Exception exception) {
                     lastFailure = exception;
+                    if (exception instanceof DouyinLiveNotOnAirException) {
+                        break;
+                    }
                     if (attempt < 3) {
                         logger.warn("[DouYin] parse attempt {} failed, retrying: {}", attempt, exception.getMessage());
                     }
@@ -218,6 +222,12 @@ public class DouYinToolsController {
         } catch (Exception e) {
             parseFailure = e;
             logger.error("[DouYin] parse failed for {}", url, e);
+        }
+        if (parseFailure instanceof DouyinLiveNotOnAirException) {
+            DouyinLiveNotOnAirException liveFailure = (DouyinLiveNotOnAirException) parseFailure;
+            logger.info("[DouYin] live room is not on air, url={}, roomStatus={}, itemStatus={}, statusStr={}",
+                    url, liveFailure.getRoomStatus(), liveFailure.getItemStatus(), liveFailure.getStatusStr());
+            return formatRespData(LIVE_NOT_ON_AIR, null);
         }
         if (productData == null && Objects.equals(typeId, DouYinRequestTypeEnums.SIMPLE.getTypeId())) {
             String cachedData = redisService.get(JSON_KEY_PREFIX + ShortKeyGenerator.getKey(url));
