@@ -184,8 +184,8 @@ button, input, textarea { font: inherit; }
 .legacy-wechat-player-state { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; min-height: 260px; color: #7b61ff; font-weight: 700; background: #f8f9ff; }
 .legacy-section-card .ant-card-head-title { color: #5681f4; font-size: 20px; }
 .legacy-detail-card .ant-card-body { padding: 22px 24px 24px; }
-.legacy-detail-card .ant-row { align-items: flex-start; }
-.legacy-detail-main { min-width: 0; }
+.legacy-detail-card .ant-row { align-items: flex-start; flex-wrap: nowrap; }
+.legacy-detail-main { flex: 1 1 auto; min-width: 0; width: 0; }
 .legacy-detail-title {
   margin: 0 0 10px !important;
   color: #1f2937;
@@ -212,10 +212,10 @@ button, input, textarea { font: inherit; }
 }
 .legacy-ids {
   display: flex;
-  flex: 0 0 46%;
+  flex: 0 0 260px;
   flex-direction: column;
   min-width: 0;
-  max-width: 46%;
+  max-width: 260px;
   gap: 4px;
   align-items: flex-end;
   margin-inline-start: auto;
@@ -668,6 +668,7 @@ button, input, textarea { font: inherit; }
   .legacy-result-header { align-items: flex-start; }
   .legacy-action-grid { grid-template-columns: 1fr; }
   .legacy-detail-card .ant-card-body { padding: 18px; }
+  .legacy-detail-card .ant-row { flex-wrap: wrap; }
   .legacy-detail-title {
     margin-bottom: 8px !important;
     font-size: clamp(21px, 6vw, 28px) !important;
