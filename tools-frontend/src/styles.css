@@ -212,10 +212,13 @@ button, input, textarea { font: inherit; }
 }
 .legacy-ids {
   display: flex;
-  flex: 0 1 46%;
+  flex: 0 0 46%;
   flex-direction: column;
   min-width: 0;
+  max-width: 46%;
   gap: 4px;
+  align-items: flex-end;
+  margin-inline-start: auto;
   text-align: right;
   overflow: hidden;
 }
@@ -672,9 +675,11 @@ button, input, textarea { font: inherit; }
   }
   .legacy-detail-author { font-size: 13px; }
   .legacy-ids {
-    flex-basis: 100%;
+    flex: 0 0 100%;
     max-width: 100%;
     gap: 3px;
+    align-items: flex-start;
+    margin-inline-start: 0;
     text-align: left;
   }
   .legacy-preview-card .ant-card-body { padding: 0 !important; }
