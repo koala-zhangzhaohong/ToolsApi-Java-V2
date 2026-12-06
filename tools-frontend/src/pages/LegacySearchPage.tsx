@@ -9,6 +9,9 @@ import type { DouyinResult } from '../types'
 
 function friendlyError(reason: unknown, input: string) {
   const raw = reason instanceof Error ? reason.message : '解析失败'
+  if (/LIVE_NOT_ON_AIR/i.test(raw)) {
+    return '直播未开播，当前没有可用的直播内容，请在开播后重新解析。'
+  }
   if (/GET_INFO_ERROR/i.test(raw)) {
     return /直播|正在直播/.test(input)
       ? '直播间可能已经结束，或抖音暂时没有返回完整的主播和流信息。请换一个正在直播的分享链接重试。'

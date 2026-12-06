@@ -26,6 +26,9 @@ function content(value: unknown): value is string {
 
 function friendlyParseError(reason: unknown, input: string) {
   const raw = reason instanceof Error ? reason.message : '解析失败'
+  if (/LIVE_NOT_ON_AIR/i.test(raw)) {
+    return '直播未开播，当前没有可用的直播内容，请在开播后重新解析。'
+  }
   if (/UNKNOWN_ERROR|GET_INFO_ERROR/i.test(raw)) {
     return /直播|正在直播/.test(input)
       ? '抖音直播接口暂时没有返回完整数据，直播可能已结束，请稍后重试。'

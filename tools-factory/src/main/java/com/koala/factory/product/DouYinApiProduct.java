@@ -228,6 +228,11 @@ public class DouYinApiProduct {
                     } catch (Exception exception) {
                         throw new IOException("Unable to parse Douyin live room response", exception);
                     }
+                    // Keep the live status decision at the response boundary.
+                    // A stopped/scheduled room can still contain old stream
+                    // metadata, so it must be rejected before any caller can
+                    // build preview URLs or fall back to cached data.
+                    requireLiveRoomStatus();
                 }
                 case IMAGE_TYPE ->
                         logger.info("[DouYinApiProduct]({}, {}) Unsupported item type id: {}", id, itemId, itemTypeId);
@@ -523,6 +528,23 @@ public class DouYinApiProduct {
             throw new IllegalStateException("Douyin live room response has no room data");
         }
         var room = this.roomInfoData.getData().getData().get(0);
+        requireLiveRoomStatus();
+        if (room.getStreamUrl() == null
+                || room.getStreamUrl().getFlvPullUrl() == null
+                || !StringUtils.hasLength(room.getStreamUrl().getFlvPullUrl().getFullHd1())) {
+            throw new IllegalStateException("Douyin live room response has no playable FLV stream");
+        }
+    }
+
+    private void requireLiveRoomStatus() {
+        if (this.roomInfoData == null
+                || this.roomInfoData.getData() == null
+                || this.roomInfoData.getData().getData() == null
+                || this.roomInfoData.getData().getData().isEmpty()
+                || this.roomInfoData.getData().getData().get(0) == null) {
+            throw new IllegalStateException("Douyin live room response has no room data");
+        }
+        var room = this.roomInfoData.getData().getData().get(0);
         Integer roomStatus = this.roomInfoData.getData().getRoomStatus();
         Integer itemStatus = room.getStatus();
         // Scheduled/ended rooms can still contain stale stream metadata.
@@ -533,11 +555,6 @@ public class DouYinApiProduct {
         boolean onAir = Objects.equals(itemStatus, LIVE_ROOM_ON_AIR_STATUS);
         if (!onAir) {
             throw new DouyinLiveNotOnAirException(roomStatus, itemStatus, room.getStatusStr());
-        }
-        if (room.getStreamUrl() == null
-                || room.getStreamUrl().getFlvPullUrl() == null
-                || !StringUtils.hasLength(room.getStreamUrl().getFlvPullUrl().getFullHd1())) {
-            throw new IllegalStateException("Douyin live room response has no playable FLV stream");
         }
     }
 
