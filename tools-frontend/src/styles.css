@@ -206,7 +206,7 @@ button, input, textarea { font: inherit; }
 }
 .legacy-detail-meta {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 20px;
   min-width: 0;
